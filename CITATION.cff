@@ -5,12 +5,13 @@ type: software
 authors:
   - family-names: Ishikawa
     given-names: Shogo
-version: 0.2.0
+version: 0.3.0
 date-released: 2026-07-27
 license: MIT
 abstract: >-
   Browser-local educational software for interactive 2D/3D gravity N-body,
-  periodic FFT Particle-Mesh, and SPH hydrodynamics simulations.
+  periodic FFT Particle-Mesh, cosmological 1LPT initial conditions, and SPH
+  hydrodynamics simulations.
 keywords:
   - computational astrophysics
   - N-body simulation

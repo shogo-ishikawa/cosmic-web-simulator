@@ -323,3 +323,15 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   .preflight-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .viewer-footer-controls { align-items: flex-start; }
 }
+
+/* v0.3 interpretation and termination guidance */
+.scenario-progress { margin-top: 9px; display: grid; gap: 6px; }
+.scenario-progress > div { padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; background: rgba(4,9,17,.42); }
+.scenario-progress span { display: block; margin-bottom: 4px; color: var(--faint); font-size: 8px; letter-spacing: .04em; }
+.scenario-progress strong { display: block; color: #dceaff; font-size: 9px; line-height: 1.5; font-weight: 500; }
+.quantity-guide { color: var(--muted); font-size: 9.5px; line-height: 1.58; }
+.quantity-guide p { margin: 0 0 8px; }
+.quantity-guide p:last-child { margin-bottom: 0; }
+.quantity-guide strong { color: var(--text); }
+.quantity-guide code { color: #bfe0ff; font-size: .95em; }
+.form-readout-note { margin-top: 4px; color: var(--faint); font-size: 8px; line-height: 1.4; }

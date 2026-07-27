@@ -27,6 +27,7 @@ export type ContactModel = 'none' | 'merge';
 export type CosmologyPresetKey = 'planck18' | 'wmap7' | 'open-toy' | 'closed-toy' | 'wdm-2kev';
 export type RuntimeMemorySource = 'browser' | 'manual' | 'unknown';
 export type ResourceRisk = 'low' | 'moderate' | 'high' | 'blocked';
+export type PmGridMode = 'auto' | 'manual';
 
 export interface CosmologyParameters {
   preset: CosmologyPresetKey;
@@ -53,6 +54,8 @@ export interface CommonConfig {
   computeWorkers: number;
   stepsPerFrame: number;
   maxSteps: number;
+  /** Physical/code end time for non-cosmological scenarios. maxSteps remains a safety cap. */
+  endTime: number;
 }
 
 export interface NBodyConfig extends CommonConfig {
@@ -67,14 +70,20 @@ export interface NBodyConfig extends CommonConfig {
   openingAngle: number;
   /** Number of mesh cells per axis for the periodic Particle–Mesh solver. */
   pmGridSize: number;
+  /** Automatic mode ties the FFT mesh to the cosmological particle lattice. */
+  pmGridMode: PmGridMode;
   regime: GravitationalRegime;
   contactModel: ContactModel;
   collisionRadius: number;
   targetVirialRatio: number;
+  /** Number of particles per axis in cosmology mode; total N = nSide^3. */
+  cosmologyParticlesPerAxis: number;
+  /** Multiplicative factor applied to the preset sigma8 normalization. */
+  powerSpectrumAmplitudeScale: number;
+  /** End condition for the planetesimal ring, measured at r=1 around M*=1. */
+  ringOrbitCount: number;
   initialRedshift: number;
   finalRedshift: number;
-  initialPerturbationAmplitude: number;
-  cosmologyModeCount: number;
   cosmology: CosmologyParameters;
 }
 
@@ -148,6 +157,17 @@ export interface VisualizationConfig {
   renderParticleLimit: number;
 }
 
+export interface FrameMetadata {
+  positionLabel: string;
+  positionUnit: string;
+  scalarLabels: Record<ColorChannel, string>;
+  scalarUnits: Record<ColorChannel, string>;
+  logarithmicChannels: ColorChannel[];
+  particleTypeLabels: string[];
+  particleRepresentation: string;
+  densityInterpretation: string;
+}
+
 export interface SimulationFrame {
   positions: Float32Array;
   velocities: Float32Array;
@@ -158,6 +178,7 @@ export interface SimulationFrame {
   count: number;
   dimension: Dimension;
   boxSize: number;
+  metadata: FrameMetadata;
 }
 
 export interface DiagnosticsSnapshot {
@@ -186,6 +207,8 @@ export interface DiagnosticsSnapshot {
   maximumMachNumber: number;
   scaleFactor: number | null;
   redshift: number | null;
+  terminationDescription: string;
+  scenarioStatus: string;
   note: string;
 }
 

@@ -7,19 +7,25 @@ import {
   sanitizeConfig,
 } from '../src/core/config.js';
 import { prepareSphThermodynamics } from '../src/core/compute.js';
-import { getCosmologyPreset, warmDarkMatterTransfer } from '../src/core/cosmology.js';
+import {
+  getCosmologyPreset,
+  meanMatterDensityCode,
+  warmDarkMatterTransfer,
+} from '../src/core/cosmology.js';
 import { Random } from '../src/core/random.js';
 import { estimateResources } from '../src/core/resources.js';
 import type { HardwareProfile, NBodyConfig, RuntimeConfig } from '../src/core/types.js';
 import { computeBarnesHutGravity, computeBarnesHutGravityRange } from '../src/nbody/barnesHut.js';
 import { computeDirectGravity, computeDirectGravityPairRange } from '../src/nbody/direct.js';
 import { NBodyEngine } from '../src/nbody/engine.js';
+import { createNBodyInitialState } from '../src/nbody/initialConditions.js';
 import {
   computeParticleMeshGravity,
   depositCicMass,
   fftRadix2Line,
 } from '../src/nbody/particleMesh.js';
 import { SphEngine } from '../src/sph/engine.js';
+import { createSphInitialState } from '../src/sph/initialConditions.js';
 import { cubicSplineKernel } from '../src/sph/kernel.js';
 import { computeSphDensityRange, computeSphHydroRange } from '../src/sph/parallelKernels.js';
 
@@ -245,42 +251,119 @@ const tests: TestCase[] = [
     },
   },
   {
-    name: 'Cosmology defaults to a compatible periodic Particle–Mesh configuration',
+    name: 'Cosmology enforces a 3D n-cubed particle lattice and compatible periodic PM mesh',
     run: () => {
-      const threeDimensional = getDefaultNBodyConfig('cosmology', 3);
-      assert(threeDimensional.boundary === 'periodic', '3D cosmology must use periodic boundaries');
-      assert(threeDimensional.solver === 'particle-mesh', '3D cosmology should default to Particle–Mesh');
-      assert(threeDimensional.gravityLaw === 'newton-3d', '3D PM must use the Newtonian Poisson equation');
+      const config = getDefaultNBodyConfig('cosmology', 2);
+      assert(config.dimension === 3, 'cosmology must be a 3D calculation even when requested from a 2D UI state');
+      assert(config.boundary === 'periodic', 'cosmology must use periodic boundaries');
+      assert(config.solver === 'particle-mesh', 'cosmology should default to Particle–Mesh');
+      assert(config.gravityLaw === 'newton-3d', '3D PM must use the Newtonian Poisson equation');
+      assert(config.cosmologyParticlesPerAxis === 32, 'public cosmology default should use 32 particles per axis');
+      assert(config.particleCount === config.cosmologyParticlesPerAxis ** 3, 'particle count must be n^3');
+      assert(config.pmGridMode === 'auto' && config.pmGridSize === config.cosmologyParticlesPerAxis, 'automatic PM should match particle lattice per axis');
 
-      const twoDimensional = getDefaultNBodyConfig('cosmology', 2);
-      assert(twoDimensional.solver === 'particle-mesh', '2D cosmology should default to Particle–Mesh');
-      assert(twoDimensional.gravityLaw === 'poisson-2d-log', '2D PM must represent the true 2D Poisson equation');
+      const highResolution = getDefaultNBodyConfig('cosmology', 3);
+      highResolution.cosmologyParticlesPerAxis = 64;
+      highResolution.pmGridMode = 'auto';
+      const highResolutionSanitized = sanitizeConfig(highResolution) as NBodyConfig;
+      assert(highResolutionSanitized.particleCount === 64 ** 3, '64^3 cosmology option should remain available after sanitization');
+      assert(highResolutionSanitized.pmGridSize === 64, 'automatic 64^3 cosmology should use a 64^3 PM mesh');
 
-      threeDimensional.pmGridSize = 45;
-      assert((sanitizeConfig(threeDimensional) as NBodyConfig).pmGridSize === 32, 'PM mesh size should round to the nearest power of two');
-      threeDimensional.boundary = 'open';
-      assert((sanitizeConfig(threeDimensional) as NBodyConfig).solver === 'direct', 'PM must fall back when periodic compatibility is lost');
+      config.cosmologyParticlesPerAxis = 31;
+      config.pmGridMode = 'manual';
+      config.pmGridSize = 45;
+      config.boundary = 'open';
+      const sanitized = sanitizeConfig(config) as NBodyConfig;
+      assert(sanitized.cosmologyParticlesPerAxis === 32, 'particle side should snap to an allowed power of two');
+      assert(sanitized.particleCount === 32 ** 3, 'sanitized particle count must remain n^3');
+      assert(sanitized.pmGridSize === 32, 'manual PM mesh should round to the nearest power of two');
+      assert(sanitized.boundary === 'periodic' && sanitized.solver === 'particle-mesh', 'cosmology must restore periodic PM compatibility');
+    },
+  },
+
+  {
+    name: 'Meaningful component labels use contiguous particle-type indices',
+    run: () => {
+      const twoBody = createNBodyInitialState(getDefaultNBodyConfig('two-body', 3));
+      assert(twoBody.particleTypes[0] === 0 && twoBody.particleTypes[1] === 1, 'two-body components should map to legend entries 0 and 1');
+      const plummer = createNBodyInitialState(getDefaultNBodyConfig('plummer', 3));
+      assert(Array.from(plummer.particleTypes).every((value) => value === 0), 'single-component Plummer particles should not receive arbitrary labels');
+      const blast = createSphInitialState(getDefaultSphConfig('blast-wave', 2));
+      const blastTypes = new Set(Array.from(blast.particleTypes));
+      assert(blastTypes.has(0) && blastTypes.has(1) && blastTypes.size === 2, 'blast-wave component labels should be contiguous 0/1');
     },
   },
   {
-    name: 'Cosmological Particle–Mesh engine advances with finite density diagnostics and conserved mass',
+    name: 'Cosmological IC mass matches the mean matter density and uses one meaningful component',
+    run: () => {
+      const config = getDefaultNBodyConfig('cosmology', 3);
+      config.cosmologyParticlesPerAxis = 8;
+      config.pmGridMode = 'auto';
+      const sanitized = sanitizeConfig(config) as NBodyConfig;
+      const initial = createNBodyInitialState(sanitized);
+      let totalMass = 0;
+      for (const mass of initial.masses) totalMass += mass;
+      const expected = meanMatterDensityCode(sanitized.cosmology, sanitized.gravityConstant) * sanitized.boxSize ** 3;
+      approximately(totalMass, expected, 2e-12 * expected, 'cosmological code mass');
+      assert(initial.actualCount === 8 ** 3, 'IC particle count must be 8^3');
+      assert(Array.from(initial.particleTypes).every((value) => value === 0), 'cosmology should have one CDM/WDM component label');
+    },
+  },
+  {
+    name: 'Cosmological Particle–Mesh growth becomes nonlinear by z=0 while conserving mass',
     run: async () => {
       const config = getDefaultNBodyConfig('cosmology', 3);
-      config.particleCount = 216;
-      config.pmGridSize = 16;
-      config.timeStep = 0.002;
+      // Use the public default spatial sampling: 16^3 particles on a 16^3 PM mesh.
+      // The intentionally coarse 8^3 option is useful for demonstrations but
+      // cannot represent a robust nonlinear density field in a 50 Mpc/h box.
+      config.cosmologyParticlesPerAxis = 16;
+      config.pmGridMode = 'auto';
+      config.initialRedshift = 49;
+      config.finalRedshift = 0;
+      config.timeStep = 0.02;
       const engine = new NBodyEngine(sanitizeConfig(config) as NBodyConfig);
       await engine.initialize();
       const initial = engine.getDiagnostics();
-      assert(Number.isFinite(initial.maximumDensity) && initial.maximumDensity > 0, 'initial PM density must be finite');
-      assert(Number.isFinite(initial.densityContrastRms) && initial.densityContrastRms > 0, 'initial density contrast must be finite');
-      assert(Number.isNaN(initial.potentialEnergy), 'PM pair potential should not be reported as a mismatched diagnostic');
-      await engine.step();
+      assert(initial.densityContrastRms > 0 && initial.densityContrastRms < 0.2, `initial RMS should be linear, got ${initial.densityContrastRms}`);
+      const frame = engine.getFrame();
+      assert(frame.metadata.densityInterpretation.includes('位相空間密度ではありません'), 'density metadata must distinguish configuration and phase space');
+      assert(Number.isNaN(initial.totalEnergy), 'plain Newtonian total energy should not be presented for cosmology');
+      while (await engine.step()) { /* evolve to final redshift */ }
       const evolved = engine.getDiagnostics();
-      assert(evolved.step === 1, `expected one PM step, got ${evolved.step}`);
-      assert(Number.isFinite(evolved.maximumAcceleration), 'PM acceleration must remain finite');
+      assert(evolved.redshift !== null && Math.abs(evolved.redshift) < 1e-10, `final redshift is ${evolved.redshift}`);
+      assert(evolved.densityContrastRms > Math.max(0.8, 8 * initial.densityContrastRms), `structure did not grow enough: ${initial.densityContrastRms} -> ${evolved.densityContrastRms}`);
+      assert(evolved.maximumDensity > 2, `maximum rho/rhobar should exceed two, got ${evolved.maximumDensity}`);
       assert(Math.abs(evolved.relativeMassError) < 1e-14, `PM mass drift is ${evolved.relativeMassError}`);
-      assert(evolved.scaleFactor !== null && evolved.scaleFactor > (initial.scaleFactor ?? 0), 'scale factor should advance');
+    },
+  },
+  {
+    name: 'Galaxy encounter preset reaches a close overlapping passage before its end time',
+    run: async () => {
+      const config = getDefaultNBodyConfig('galaxy-encounter', 3);
+      config.particleCount = 256;
+      config.timeStep = 0.02;
+      config.endTime = 14;
+      const engine = new NBodyEngine(config);
+      await engine.initialize();
+      const nucleusSeparation = (): number => {
+        const frame = engine.getFrame();
+        const locate = (type: number): [number, number, number] => {
+          for (let i = 0; i < frame.count; i += 1) {
+            if ((frame.particleTypes[i] ?? -1) !== type) continue;
+            return [frame.positions[3 * i] ?? 0, frame.positions[3 * i + 1] ?? 0, frame.positions[3 * i + 2] ?? 0];
+          }
+          throw new Error(`nucleus type ${type} not found`);
+        };
+        const first = locate(1);
+        const second = locate(3);
+        return Math.hypot(second[0] - first[0], second[1] - first[1], second[2] - first[2]);
+      };
+      const initialSeparation = nucleusSeparation();
+      let minimum = initialSeparation;
+      while (await engine.step()) minimum = Math.min(minimum, nucleusSeparation());
+      assert(initialSeparation > 5, `initial separation should be clearly detached, got ${initialSeparation}`);
+      assert(minimum < 1.5, `galaxy nuclei never reached a close passage: min=${minimum}`);
+      assert(engine.getDiagnostics().terminationDescription.includes('collisionless'), 'termination text should explain collisionless encounter behavior');
     },
   },
   {

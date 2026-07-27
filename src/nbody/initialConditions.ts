@@ -1,8 +1,16 @@
-import { approximateGrowthRate, expansionE, warmDarkMatterTransfer } from '../core/cosmology.js';
+import {
+  approximateGrowthRate,
+  expansionE,
+  linearGrowthFactor,
+  meanMatterDensityCode,
+  smoothMatterTransfer,
+  sphericalTopHatWindow,
+} from '../core/cosmology.js';
 import { subtractCenterOfMassPosition, subtractCenterOfMassVelocity, wrapCoordinate } from '../core/math.js';
 import { Random } from '../core/random.js';
 import type { Dimension, NBodyConfig } from '../core/types.js';
 import { computePairPotentialEnergy } from './direct.js';
+import { transformPeriodicMesh } from './particleMesh.js';
 import type { NBodyInitialState } from './state.js';
 
 interface MutableParticles {
@@ -81,8 +89,8 @@ function createTwoBody(config: NBodyConfig): NBodyInitialState {
   const separation = 1;
   const mass = 0.5;
   const speed = Math.sqrt(config.gravityConstant * mass / (2 * separation));
-  appendParticle(particles, [-separation / 2, 0, 0], [0, -speed, 0], mass, 1);
-  appendParticle(particles, [separation / 2, 0, 0], [0, speed, 0], mass, 2);
+  appendParticle(particles, [-separation / 2, 0, 0], [0, -speed, 0], mass, 0);
+  appendParticle(particles, [separation / 2, 0, 0], [0, speed, 0], mass, 1);
   return finalize(particles, config);
 }
 
@@ -137,7 +145,7 @@ function createPlummer(config: NBodyConfig, random: Random): NBodyInitialState {
       random.gaussian(),
       config.dimension === 3 ? random.gaussian() : 0,
     ];
-    appendParticle(particles, position, velocity, 1 / count, i % 3);
+    appendParticle(particles, position, velocity, 1 / count, 0);
   }
 
   const initial = finalize(particles, config);
@@ -169,13 +177,14 @@ function appendDisk(
   bulkVelocity: [number, number, number],
   totalMass: number,
   scaleRadius: number,
-  type: number,
+  diskType: number,
+  centralType: number,
   inclination = 0,
   positionAngle = 0,
 ): void {
   const centralFraction = 0.18;
   const centralMass = totalMass * centralFraction;
-  appendParticle(particles, center, bulkVelocity, centralMass, type + 2);
+  appendParticle(particles, center, bulkVelocity, centralMass, centralType);
   const diskCount = Math.max(1, count - 1);
   const diskMass = (totalMass - centralMass) / diskCount;
 
@@ -204,7 +213,7 @@ function appendDisk(
         bulkVelocity[2] + rotatedVelocity[2],
       ],
       diskMass,
-      type,
+      diskType,
     );
   }
 }
@@ -221,6 +230,7 @@ function createDiskGalaxy(config: NBodyConfig, random: Random): NBodyInitialStat
     1,
     0.75,
     0,
+    1,
     config.dimension === 3 ? 0.12 : 0,
     0,
   );
@@ -231,19 +241,46 @@ function createDiskGalaxy(config: NBodyConfig, random: Random): NBodyInitialStat
 
 function createGalaxyEncounter(config: NBodyConfig, random: Random): NBodyInitialState {
   const particles: MutableParticles = { positions: [], velocities: [], masses: [], types: [] };
-  const firstCount = Math.max(32, Math.floor(config.particleCount / 2));
+  const firstCount = Math.max(32, Math.floor(config.particleCount * 0.55));
   const secondCount = Math.max(32, config.particleCount - firstCount);
-  const separation = Math.min(0.34 * config.boxSize, 5);
+  const firstMass = 0.55;
+  const secondMass = 0.45;
+  const totalMass = firstMass + secondMass;
+
+  // Near-parabolic close passage. The old preset had excessive tangential speed
+  // and behaved as a distant fly-by. rp is deliberately smaller than the disk radii.
+  const initialSeparation = Math.min(6, 0.3 * config.boxSize);
+  const targetPericenter = 0.55;
+  const parabolicSpeed = Math.sqrt((2 * config.gravityConstant * totalMass) / initialSeparation);
+  const encounterSpeed = 0.92 * parabolicSpeed; // mildly bound, so a later return is possible
+  const specificAngularMomentum = Math.sqrt(2 * config.gravityConstant * totalMass * targetPericenter);
+  const tangentialSpeed = Math.min(0.9 * encounterSpeed, specificAngularMomentum / initialSeparation);
+  const radialSpeed = -Math.sqrt(Math.max(encounterSpeed ** 2 - tangentialSpeed ** 2, 0));
+  const relativeVelocity: [number, number, number] = [radialSpeed, tangentialSpeed, 0];
+  const firstCenter: [number, number, number] = [-(secondMass / totalMass) * initialSeparation, 0, 0];
+  const secondCenter: [number, number, number] = [(firstMass / totalMass) * initialSeparation, 0, 0];
+  const firstVelocity: [number, number, number] = [
+    -(secondMass / totalMass) * relativeVelocity[0],
+    -(secondMass / totalMass) * relativeVelocity[1],
+    0,
+  ];
+  const secondVelocity: [number, number, number] = [
+    (firstMass / totalMass) * relativeVelocity[0],
+    (firstMass / totalMass) * relativeVelocity[1],
+    0,
+  ];
+
   appendDisk(
     particles,
     random,
     config,
     firstCount,
-    [-separation, -0.5, 0],
-    [0.12, 0.19, 0],
-    0.55,
+    firstCenter,
+    firstVelocity,
+    firstMass,
     0.7,
-    0,
+    0, // galaxy A disk
+    1, // galaxy A nucleus
     config.dimension === 3 ? 0.08 : 0,
     0.1,
   );
@@ -252,11 +289,12 @@ function createGalaxyEncounter(config: NBodyConfig, random: Random): NBodyInitia
     random,
     config,
     secondCount,
-    [separation, 0.5, 0],
-    [-0.12, -0.19, 0],
-    0.45,
+    secondCenter,
+    secondVelocity,
+    secondMass,
     0.62,
-    1,
+    2, // galaxy B disk
+    3, // galaxy B nucleus
     config.dimension === 3 ? 0.62 : 0,
     -0.45,
   );
@@ -270,7 +308,7 @@ function createPlanetesimalRing(config: NBodyConfig, random: Random): NBodyIniti
   const count = Math.max(8, config.particleCount);
   const stellarMass = 1;
   const diskMassTotal = 0.025;
-  appendParticle(particles, [0, 0, 0], [0, 0, 0], stellarMass, 3);
+  appendParticle(particles, [0, 0, 0], [0, 0, 0], stellarMass, 1);
 
   for (let i = 1; i < count; i += 1) {
     const radius = Math.sqrt(random.range(0.45 ** 2, 2.35 ** 2));
@@ -284,7 +322,7 @@ function createPlanetesimalRing(config: NBodyConfig, random: Random): NBodyIniti
       speed * Math.cos(angle),
       config.dimension === 3 ? random.gaussian(0, 0.008 * circularSpeed) : 0,
     ];
-    appendParticle(particles, position, velocity, diskMassTotal / (count - 1), i % 3);
+    appendParticle(particles, position, velocity, diskMassTotal / (count - 1), 0);
   }
 
   const initial = finalize(particles, config);
@@ -292,120 +330,200 @@ function createPlanetesimalRing(config: NBodyConfig, random: Random): NBodyIniti
   return initial;
 }
 
-interface FourierMode {
-  kx: number;
-  ky: number;
-  kz: number;
-  amplitude: number;
-  phase: number;
+function periodicGridIndex(x: number, y: number, z: number, size: number): number {
+  return x + size * (y + size * z);
 }
 
+function signedFourierMode(index: number, size: number): number {
+  return index <= size / 2 ? index : index - size;
+}
+
+function interpolatePeriodicField(
+  field: Float64Array,
+  x: number,
+  y: number,
+  z: number,
+  boxSize: number,
+  gridSize: number,
+): number {
+  const coordinate = (value: number) => {
+    let grid = (value / boxSize + 0.5) * gridSize;
+    grid -= Math.floor(grid / gridSize) * gridSize;
+    const lower = Math.floor(grid) % gridSize;
+    const upperWeight = grid - Math.floor(grid);
+    return { lower, upper: (lower + 1) % gridSize, lowerWeight: 1 - upperWeight, upperWeight };
+  };
+  const gx = coordinate(x);
+  const gy = coordinate(y);
+  const gz = coordinate(z);
+  let value = 0;
+  for (let zBit = 0; zBit < 2; zBit += 1) {
+    const zi = zBit === 0 ? gz.lower : gz.upper;
+    const zw = zBit === 0 ? gz.lowerWeight : gz.upperWeight;
+    for (let yBit = 0; yBit < 2; yBit += 1) {
+      const yi = yBit === 0 ? gy.lower : gy.upper;
+      const yw = yBit === 0 ? gy.lowerWeight : gy.upperWeight;
+      for (let xBit = 0; xBit < 2; xBit += 1) {
+        const xi = xBit === 0 ? gx.lower : gx.upper;
+        const xw = xBit === 0 ? gx.lowerWeight : gx.upperWeight;
+        value += (field[periodicGridIndex(xi, yi, zi, gridSize)] ?? 0) * xw * yw * zw;
+      }
+    }
+  }
+  return value;
+}
+
+/**
+ * Gaussian random field + 1LPT (Zel'dovich) initial conditions.
+ * The z=0 linear field is normalized to sigma8 on the discrete FFT mesh,
+ * then scaled back to the requested initial redshift with D(a).
+ */
 function createCosmology(config: NBodyConfig, random: Random): NBodyInitialState {
-  const dimension = config.dimension;
-  const side = Math.max(2, Math.round(config.particleCount ** (1 / dimension)));
-  const actualCount = dimension === 3 ? side ** 3 : side ** 2;
+  const side = config.cosmologyParticlesPerAxis;
+  const actualCount = side ** 3;
   const spacing = config.boxSize / side;
+  const gridSize = config.pmGridSize;
+  const cells = gridSize ** 3;
+  const deltaReal = new Float64Array(cells);
+  const deltaImaginary = new Float64Array(cells);
+
+  // A real-space white-noise field gives Hermitian Fourier modes automatically.
+  for (let index = 0; index < cells; index += 1) deltaReal[index] = random.gaussian();
+  transformPeriodicMesh(deltaReal, deltaImaginary, gridSize, 3, false);
+
+  const waveNumber = new Float64Array(cells);
+  for (let iz = 0; iz < gridSize; iz += 1) {
+    const nz = signedFourierMode(iz, gridSize);
+    const kz = (2 * Math.PI * nz) / config.boxSize;
+    for (let iy = 0; iy < gridSize; iy += 1) {
+      const ny = signedFourierMode(iy, gridSize);
+      const ky = (2 * Math.PI * ny) / config.boxSize;
+      for (let ix = 0; ix < gridSize; ix += 1) {
+        const nx = signedFourierMode(ix, gridSize);
+        const kx = (2 * Math.PI * nx) / config.boxSize;
+        const index = periodicGridIndex(ix, iy, iz, gridSize);
+        const k = Math.sqrt(kx * kx + ky * ky + kz * kz);
+        waveNumber[index] = k;
+        // A centred spectral derivative has no unambiguous sign at an even-grid
+        // Nyquist mode. Zeroing any mode that touches a Nyquist plane keeps the
+        // 1LPT displacement field real and avoids a one-cell checkerboard force.
+        const touchesNyquist =
+          Math.abs(nx) === gridSize / 2 ||
+          Math.abs(ny) === gridSize / 2 ||
+          Math.abs(nz) === gridSize / 2;
+        if (!(k > 0) || touchesNyquist) {
+          deltaReal[index] = 0;
+          deltaImaginary[index] = 0;
+          continue;
+        }
+        const transfer = smoothMatterTransfer(k, config.cosmology);
+        const powerShape = k ** config.cosmology.ns * transfer * transfer;
+        const factor = Math.sqrt(Math.max(powerShape, 0));
+        deltaReal[index] = (deltaReal[index] ?? 0) * factor;
+        deltaImaginary[index] = (deltaImaginary[index] ?? 0) * factor;
+      }
+    }
+  }
+
+  // Discrete sigma8 normalization at z=0 using a spherical top-hat window.
+  const smoothedReal = deltaReal.slice();
+  const smoothedImaginary = deltaImaginary.slice();
+  for (let index = 0; index < cells; index += 1) {
+    const window = sphericalTopHatWindow((waveNumber[index] ?? 0) * 8);
+    smoothedReal[index] = (smoothedReal[index] ?? 0) * window;
+    smoothedImaginary[index] = (smoothedImaginary[index] ?? 0) * window;
+  }
+  transformPeriodicMesh(smoothedReal, smoothedImaginary, gridSize, 3, true);
+  let sigma8Mesh = 0;
+  for (let index = 0; index < cells; index += 1) sigma8Mesh += (smoothedReal[index] ?? 0) ** 2;
+  sigma8Mesh = Math.sqrt(sigma8Mesh / Math.max(1, cells));
+  const targetSigma8 = config.cosmology.sigma8 * config.powerSpectrumAmplitudeScale;
+  const z0Normalization = targetSigma8 / Math.max(sigma8Mesh, 1e-20);
+  const initialScaleFactor = 1 / (1 + config.initialRedshift);
+  const growth = linearGrowthFactor(initialScaleFactor, config.cosmology);
+  const totalFourierScale = z0Normalization * growth;
+
+  const displacementXReal = new Float64Array(cells);
+  const displacementXImaginary = new Float64Array(cells);
+  const displacementYReal = new Float64Array(cells);
+  const displacementYImaginary = new Float64Array(cells);
+  const displacementZReal = new Float64Array(cells);
+  const displacementZImaginary = new Float64Array(cells);
+
+  for (let iz = 0; iz < gridSize; iz += 1) {
+    const nz = signedFourierMode(iz, gridSize);
+    const kz = (2 * Math.PI * nz) / config.boxSize;
+    for (let iy = 0; iy < gridSize; iy += 1) {
+      const ny = signedFourierMode(iy, gridSize);
+      const ky = (2 * Math.PI * ny) / config.boxSize;
+      for (let ix = 0; ix < gridSize; ix += 1) {
+        const nx = signedFourierMode(ix, gridSize);
+        const kx = (2 * Math.PI * nx) / config.boxSize;
+        const index = periodicGridIndex(ix, iy, iz, gridSize);
+        const k2 = kx * kx + ky * ky + kz * kz;
+        if (!(k2 > 0)) continue;
+        const real = (deltaReal[index] ?? 0) * totalFourierScale;
+        const imaginary = (deltaImaginary[index] ?? 0) * totalFourierScale;
+        const assign = (
+          component: number,
+          outputReal: Float64Array,
+          outputImaginary: Float64Array,
+        ) => {
+          const factor = component / k2;
+          outputReal[index] = -factor * imaginary;
+          outputImaginary[index] = factor * real;
+        };
+        assign(kx, displacementXReal, displacementXImaginary);
+        assign(ky, displacementYReal, displacementYImaginary);
+        assign(kz, displacementZReal, displacementZImaginary);
+      }
+    }
+  }
+  transformPeriodicMesh(displacementXReal, displacementXImaginary, gridSize, 3, true);
+  transformPeriodicMesh(displacementYReal, displacementYImaginary, gridSize, 3, true);
+  transformPeriodicMesh(displacementZReal, displacementZImaginary, gridSize, 3, true);
+
   const positions = new Float64Array(3 * actualCount);
   const velocities = new Float64Array(3 * actualCount);
   const masses = new Float64Array(actualCount);
-  const types = new Uint8Array(actualCount);
-  const modes: FourierMode[] = [];
-  const maximumIntegerK = Math.max(2, Math.floor(side / 2));
-
-  for (let modeIndex = 0; modeIndex < config.cosmologyModeCount; modeIndex += 1) {
-    let nx = 0;
-    let ny = 0;
-    let nz = 0;
-    while (nx === 0 && ny === 0 && nz === 0) {
-      nx = random.integer(-maximumIntegerK, maximumIntegerK + 1);
-      ny = random.integer(-maximumIntegerK, maximumIntegerK + 1);
-      nz = dimension === 3 ? random.integer(-maximumIntegerK, maximumIntegerK + 1) : 0;
-    }
-    const kx = (2 * Math.PI * nx) / config.boxSize;
-    const ky = (2 * Math.PI * ny) / config.boxSize;
-    const kz = dimension === 3 ? (2 * Math.PI * nz) / config.boxSize : 0;
-    const k = Math.sqrt(kx * kx + ky * ky + kz * kz);
-    const transfer = warmDarkMatterTransfer(k, config.cosmology);
-    const spectralWeight = k ** (0.5 * config.cosmology.ns - 1) * transfer;
-    modes.push({
-      kx,
-      ky,
-      kz,
-      amplitude: random.gaussian() * spectralWeight,
-      phase: random.range(0, 2 * Math.PI),
-    });
-  }
+  const types = new Uint8Array(actualCount); // one collisionless dark-matter species
+  const meanDensity = meanMatterDensityCode(config.cosmology, config.gravityConstant);
+  const particleMass = (meanDensity * config.boxSize ** 3) / actualCount;
+  const growthRate = approximateGrowthRate(initialScaleFactor, config.cosmology);
+  const expansion = expansionE(initialScaleFactor, config.cosmology);
 
   let particleIndex = 0;
-  for (let iz = 0; iz < (dimension === 3 ? side : 1); iz += 1) {
+  for (let iz = 0; iz < side; iz += 1) {
     for (let iy = 0; iy < side; iy += 1) {
       for (let ix = 0; ix < side; ix += 1) {
         const qx = (ix + 0.5) * spacing - config.boxSize / 2;
         const qy = (iy + 0.5) * spacing - config.boxSize / 2;
-        const qz = dimension === 3 ? (iz + 0.5) * spacing - config.boxSize / 2 : 0;
-        let dx = 0;
-        let dy = 0;
-        let dz = 0;
-        for (const mode of modes) {
-          const phase = mode.kx * qx + mode.ky * qy + mode.kz * qz + mode.phase;
-          const kMagnitude = Math.sqrt(mode.kx ** 2 + mode.ky ** 2 + mode.kz ** 2);
-          const contribution = mode.amplitude * Math.sin(phase) / Math.max(kMagnitude, 1e-12);
-          dx += contribution * (mode.kx / kMagnitude);
-          dy += contribution * (mode.ky / kMagnitude);
-          dz += contribution * (mode.kz / kMagnitude);
-        }
+        const qz = (iz + 0.5) * spacing - config.boxSize / 2;
+        const displacementX = interpolatePeriodicField(displacementXReal, qx, qy, qz, config.boxSize, gridSize);
+        const displacementY = interpolatePeriodicField(displacementYReal, qx, qy, qz, config.boxSize, gridSize);
+        const displacementZ = interpolatePeriodicField(displacementZReal, qx, qy, qz, config.boxSize, gridSize);
         const offset = 3 * particleIndex;
-        positions[offset] = dx;
-        positions[offset + 1] = dy;
-        positions[offset + 2] = dimension === 3 ? dz : 0;
-        masses[particleIndex] = 1 / actualCount;
-        types[particleIndex] = (ix + iy + iz) % 3;
-        particleIndex += 1;
-      }
-    }
-  }
-
-  let rms = 0;
-  for (let i = 0; i < actualCount; i += 1) {
-    const offset = 3 * i;
-    rms += (positions[offset] ?? 0) ** 2 + (positions[offset + 1] ?? 0) ** 2;
-    if (dimension === 3) rms += (positions[offset + 2] ?? 0) ** 2;
-  }
-  rms = Math.sqrt(rms / (actualCount * dimension));
-  const displacementScale = (config.initialPerturbationAmplitude * spacing) / Math.max(rms, 1e-12);
-  const a = 1 / (1 + config.initialRedshift);
-  const growthRate = approximateGrowthRate(a, config.cosmology);
-  const e = expansionE(a, config.cosmology);
-
-  particleIndex = 0;
-  for (let iz = 0; iz < (dimension === 3 ? side : 1); iz += 1) {
-    for (let iy = 0; iy < side; iy += 1) {
-      for (let ix = 0; ix < side; ix += 1) {
-        const offset = 3 * particleIndex;
-        const qx = (ix + 0.5) * spacing - config.boxSize / 2;
-        const qy = (iy + 0.5) * spacing - config.boxSize / 2;
-        const qz = dimension === 3 ? (iz + 0.5) * spacing - config.boxSize / 2 : 0;
-        const displacementX = (positions[offset] ?? 0) * displacementScale;
-        const displacementY = (positions[offset + 1] ?? 0) * displacementScale;
-        const displacementZ = dimension === 3 ? (positions[offset + 2] ?? 0) * displacementScale : 0;
         positions[offset] = wrapCoordinate(qx + displacementX, config.boxSize / 2);
         positions[offset + 1] = wrapCoordinate(qy + displacementY, config.boxSize / 2);
-        positions[offset + 2] = dimension === 3 ? wrapCoordinate(qz + displacementZ, config.boxSize / 2) : 0;
-        velocities[offset] = e * growthRate * displacementX;
-        velocities[offset + 1] = e * growthRate * displacementY;
-        velocities[offset + 2] = dimension === 3 ? e * growthRate * displacementZ : 0;
+        positions[offset + 2] = wrapCoordinate(qz + displacementZ, config.boxSize / 2);
+        // dx/d(H0 t) = E(a) f(a) Psi(a); the renderer converts this to peculiar km/s.
+        velocities[offset] = expansion * growthRate * displacementX;
+        velocities[offset + 1] = expansion * growthRate * displacementY;
+        velocities[offset + 2] = expansion * growthRate * displacementZ;
+        masses[particleIndex] = particleMass;
+        types[particleIndex] = 0;
         particleIndex += 1;
       }
     }
   }
 
-  subtractCenterOfMassVelocity(velocities, masses, actualCount, dimension);
+  subtractCenterOfMassVelocity(velocities, masses, actualCount, 3);
   return {
     positions,
     velocities,
     masses,
     particleTypes: types,
-    dimension,
+    dimension: 3,
     boxSize: config.boxSize,
     actualCount,
   };

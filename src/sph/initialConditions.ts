@@ -104,7 +104,7 @@ function createBlastWave(config: SphConfig, random: Random): SphInitialState {
       density: 1,
       pressure: hot ? 30 : 0.02,
       velocity: [0, 0, 0],
-      type: hot ? 2 : 0,
+      type: hot ? 1 : 0,
     };
   });
 }
@@ -133,7 +133,7 @@ function createGasCloud(config: SphConfig, random: Random): SphInitialState {
     velocities[offset + 2] = config.dimension === 3 ? random.gaussian(0, 0.015) : 0;
     masses[i] = 1 / count;
     internalEnergy[i] = 0.025;
-    particleTypes[i] = i % 3;
+    particleTypes[i] = 0;
   }
 
   const characteristicSpacing =

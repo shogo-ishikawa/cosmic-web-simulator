@@ -9,6 +9,8 @@ interface ProjectedParticle {
   perspective: number;
 }
 
+const TYPE_PALETTE = ['#63b8ff', '#ffb55f', '#df79ff', '#fff0a6', '#70e1b5', '#ff7d8a', '#9ee06e', '#d7d9e5'];
+
 interface ProjectedPoint {
   x: number;
   y: number;
@@ -267,38 +269,135 @@ export class ParticleRenderer {
     }
   }
 
+  private isLogarithmic(frame: SimulationFrame, channel: ColorChannel): boolean {
+    return frame.metadata.logarithmicChannels.includes(channel);
+  }
+
   private scalarRange(frame: SimulationFrame, channel: ColorChannel): [number, number] {
-    if (channel === 'type') return [0, 3];
+    if (channel === 'type') {
+      let minimum = Number.POSITIVE_INFINITY;
+      let maximum = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < frame.count; i += 1) {
+        const value = frame.particleTypes[i] ?? 0;
+        minimum = Math.min(minimum, value);
+        maximum = Math.max(maximum, value);
+      }
+      return Number.isFinite(minimum) ? [minimum, maximum] : [0, 0];
+    }
     const values: number[] = [];
-    const stride = Math.max(1, Math.floor(frame.count / 1800));
+    const logarithmic = this.isLogarithmic(frame, channel);
+    const stride = Math.max(1, Math.floor(frame.count / 2400));
     for (let i = 0; i < frame.count; i += stride) {
       let value = this.channelValue(frame, i, channel);
-      if (channel === 'mass' || channel === 'density' || channel === 'internalEnergy') {
-        value = Math.log10(Math.max(value, 1e-16));
-      }
+      if (logarithmic) value = Math.log10(Math.max(value, 1e-30));
       if (Number.isFinite(value)) values.push(value);
     }
     if (values.length === 0) return [0, 1];
     values.sort((a, b) => a - b);
     const lower = values[Math.floor(0.03 * (values.length - 1))] ?? values[0] ?? 0;
     const upper = values[Math.floor(0.97 * (values.length - 1))] ?? values.at(-1) ?? 1;
-    return upper > lower ? [lower, upper] : [lower - 0.5, upper + 0.5];
+    return [lower, upper];
+  }
+
+  private continuousColor(normalizedValue: number): string {
+    const normalized = clamp(normalizedValue, 0, 1);
+    const hue = 218 - 205 * normalized;
+    const lightness = 62 + 12 * Math.sin(Math.PI * normalized);
+    return `hsl(${hue} 92% ${lightness}%)`;
   }
 
   private particleColor(frame: SimulationFrame, index: number, range: [number, number]): string {
     const channel = this.visualization.colorChannel;
     if (channel === 'type') {
-      const palette = ['#63b8ff', '#ffb55f', '#df79ff', '#fff0a6', '#70e1b5'];
-      return palette[(frame.particleTypes[index] ?? 0) % palette.length] ?? '#ffffff';
+      return TYPE_PALETTE[(frame.particleTypes[index] ?? 0) % TYPE_PALETTE.length] ?? '#ffffff';
     }
     let value = this.channelValue(frame, index, channel);
-    if (channel === 'mass' || channel === 'density' || channel === 'internalEnergy') {
-      value = Math.log10(Math.max(value, 1e-16));
+    if (this.isLogarithmic(frame, channel)) value = Math.log10(Math.max(value, 1e-30));
+    const span = range[1] - range[0];
+    const normalized = Math.abs(span) < 1e-14 ? 0.5 : clamp((value - range[0]) / span, 0, 1);
+    return this.continuousColor(normalized);
+  }
+
+  private formatLegendValue(value: number, logarithmic: boolean): string {
+    const physical = logarithmic ? 10 ** value : value;
+    if (!Number.isFinite(physical)) return '—';
+    const absolute = Math.abs(physical);
+    if ((absolute > 0 && absolute < 1e-3) || absolute >= 1e4) return physical.toExponential(2);
+    return physical.toLocaleString(undefined, { maximumSignificantDigits: 4 });
+  }
+
+  private drawColorLegend(frame: SimulationFrame, range: [number, number]): void {
+    const channel = this.visualization.colorChannel;
+    const label = frame.metadata.scalarLabels[channel];
+    const unit = frame.metadata.scalarUnits[channel];
+    this.context.save();
+    this.context.globalAlpha = 1;
+    this.context.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    this.context.textBaseline = 'middle';
+
+    if (channel === 'type') {
+      const present = new Set<number>();
+      for (const projected of this.projectedParticles) present.add(frame.particleTypes[projected.index] ?? 0);
+      const entries = [...present].sort((a, b) => a - b);
+      const width = Math.min(240, Math.max(160, this.cssWidth * 0.32));
+      const height = 30 + 19 * Math.max(1, entries.length);
+      const x = Math.max(8, this.cssWidth - width - 12);
+      const y = 12;
+      this.context.fillStyle = 'rgba(3, 8, 18, 0.82)';
+      this.context.fillRect(x, y, width, height);
+      this.context.strokeStyle = 'rgba(150, 181, 220, 0.28)';
+      this.context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+      this.context.fillStyle = 'rgba(235, 243, 255, .92)';
+      this.context.fillText(label, x + 10, y + 15);
+      entries.forEach((type, row) => {
+        const cy = y + 34 + row * 19;
+        this.context.fillStyle = TYPE_PALETTE[type % TYPE_PALETTE.length] ?? '#ffffff';
+        this.context.beginPath();
+        this.context.arc(x + 15, cy, 4.5, 0, 2 * Math.PI);
+        this.context.fill();
+        this.context.fillStyle = 'rgba(225, 235, 250, .88)';
+        const typeLabel = frame.metadata.particleTypeLabels[type] ?? `成分 ${type}`;
+        this.context.fillText(typeLabel, x + 27, cy);
+      });
+      this.context.restore();
+      return;
     }
-    const normalized = clamp((value - range[0]) / Math.max(range[1] - range[0], 1e-12), 0, 1);
-    const hue = 218 - 205 * normalized;
-    const lightness = 62 + 12 * Math.sin(Math.PI * normalized);
-    return `hsl(${hue} 92% ${lightness}%)`;
+
+    const panelWidth = Math.min(300, Math.max(220, this.cssWidth * 0.36));
+    const panelHeight = 66;
+    const x = Math.max(8, this.cssWidth - panelWidth - 12);
+    const y = Math.max(8, this.cssHeight - panelHeight - 12);
+    this.context.fillStyle = 'rgba(3, 8, 18, 0.82)';
+    this.context.fillRect(x, y, panelWidth, panelHeight);
+    this.context.strokeStyle = 'rgba(150, 181, 220, 0.28)';
+    this.context.strokeRect(x + 0.5, y + 0.5, panelWidth - 1, panelHeight - 1);
+    const title = unit && unit !== 'dimensionless' ? `${label} [${unit}]` : label;
+    this.context.fillStyle = 'rgba(235, 243, 255, .92)';
+    this.context.fillText(title, x + 10, y + 13);
+    const barX = x + 10;
+    const barY = y + 25;
+    const barWidth = panelWidth - 20;
+    const barHeight = 11;
+    const gradient = this.context.createLinearGradient(barX, 0, barX + barWidth, 0);
+    for (let step = 0; step <= 16; step += 1) {
+      const normalized = step / 16;
+      gradient.addColorStop(normalized, this.continuousColor(normalized));
+    }
+    this.context.fillStyle = gradient;
+    this.context.fillRect(barX, barY, barWidth, barHeight);
+    this.context.strokeStyle = 'rgba(255,255,255,.26)';
+    this.context.strokeRect(barX + 0.5, barY + 0.5, barWidth - 1, barHeight - 1);
+    const logarithmic = this.isLogarithmic(frame, channel);
+    this.context.fillStyle = 'rgba(220, 232, 248, .78)';
+    this.context.textAlign = 'left';
+    this.context.fillText(this.formatLegendValue(range[0], logarithmic), barX, y + 48);
+    this.context.textAlign = 'right';
+    this.context.fillText(this.formatLegendValue(range[1], logarithmic), barX + barWidth, y + 48);
+    this.context.textAlign = 'center';
+    this.context.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    this.context.fillText(`3–97 percentile${logarithmic ? ' · log₁₀ scale' : ''}`, x + panelWidth / 2, y + 59);
+    this.context.textAlign = 'start';
+    this.context.restore();
   }
 
   public draw(): void {
@@ -330,13 +429,12 @@ export class ParticleRenderer {
     }
     this.projectedParticles.sort((a, b) => a.depth - b.depth);
     const range = this.scalarRange(frame, this.visualization.colorChannel);
-    const massRange = this.scalarRange(frame, 'mass');
 
     for (const projected of this.projectedParticles) {
       const index = projected.index;
-      const logMass = Math.log10(Math.max(frame.masses[index] ?? 0, 1e-16));
-      const massNormalized = clamp((logMass - massRange[0]) / Math.max(massRange[1] - massRange[0], 1e-12), 0, 1);
-      const radius = clamp(this.visualization.pointSize * projected.perspective * (0.78 + 1.1 * massNormalized), 0.65, 12);
+      // Point size is deliberately independent of particle mass. Mass is encoded only
+      // when the user selects the mass color channel, avoiding a hidden second encoding.
+      const radius = clamp(this.visualization.pointSize * projected.perspective, 0.65, 12);
       if (
         projected.x < -radius ||
         projected.x > this.cssWidth + radius ||
@@ -352,6 +450,7 @@ export class ParticleRenderer {
       this.context.fill();
     }
     this.context.globalAlpha = 1;
+    this.drawColorLegend(frame, range);
   }
 
   private updateTooltip(event: PointerEvent): void {
@@ -382,15 +481,24 @@ export class ParticleRenderer {
     const vy = frame.velocities[offset + 1] ?? 0;
     const vz = frame.velocities[offset + 2] ?? 0;
     const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    const type = frame.particleTypes[index] ?? 0;
+    const component = frame.metadata.particleTypeLabels[type] ?? `成分 ${type}`;
+    const withUnit = (value: number, unit: string) =>
+      `${Number.isFinite(value) ? value.toPrecision(4) : '—'}${unit && unit !== 'dimensionless' && unit !== 'categorical' ? ` ${unit}` : ''}`;
     this.tooltip.innerHTML = [
-      `<strong>particle ${index}</strong>`,
-      `x = ${(frame.positions[offset] ?? 0).toPrecision(4)}`,
-      `y = ${(frame.positions[offset + 1] ?? 0).toPrecision(4)}`,
-      frame.dimension === 3 ? `z = ${(frame.positions[offset + 2] ?? 0).toPrecision(4)}` : '',
-      `|v| = ${speed.toPrecision(4)}`,
-      `m = ${(frame.masses[index] ?? 0).toPrecision(4)}`,
-      frame.density[index] ? `ρ/Σ = ${(frame.density[index] ?? 0).toPrecision(4)}` : '',
-      frame.internalEnergy[index] ? `u = ${(frame.internalEnergy[index] ?? 0).toPrecision(4)}` : '',
+      `<strong>particle ${index} · ${component}</strong>`,
+      `${frame.metadata.positionLabel}:`,
+      `x = ${withUnit(frame.positions[offset] ?? 0, frame.metadata.positionUnit)}`,
+      `y = ${withUnit(frame.positions[offset + 1] ?? 0, frame.metadata.positionUnit)}`,
+      frame.dimension === 3 ? `z = ${withUnit(frame.positions[offset + 2] ?? 0, frame.metadata.positionUnit)}` : '',
+      `${frame.metadata.scalarLabels.speed} = ${withUnit(speed, frame.metadata.scalarUnits.speed)}`,
+      `${frame.metadata.scalarLabels.mass} = ${withUnit(frame.masses[index] ?? 0, frame.metadata.scalarUnits.mass)}`,
+      Number.isFinite(frame.density[index] ?? Number.NaN) && (frame.density[index] ?? 0) > 0
+        ? `${frame.metadata.scalarLabels.density} = ${withUnit(frame.density[index] ?? 0, frame.metadata.scalarUnits.density)}`
+        : '',
+      Number.isFinite(frame.internalEnergy[index] ?? Number.NaN) && (frame.internalEnergy[index] ?? 0) > 0
+        ? `${frame.metadata.scalarLabels.internalEnergy} = ${withUnit(frame.internalEnergy[index] ?? 0, frame.metadata.scalarUnits.internalEnergy)}`
+        : '',
     ].filter(Boolean).join('<br>');
     this.tooltip.style.left = `${clamp(x + 14, 8, this.cssWidth - 190)}px`;
     this.tooltip.style.top = `${clamp(y + 14, 8, this.cssHeight - 150)}px`;

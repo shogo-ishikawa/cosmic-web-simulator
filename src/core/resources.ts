@@ -153,8 +153,12 @@ function nBodyBreakdown(
     }
   } else {
     const meshCells = config.dimension === 3 ? config.pmGridSize ** 3 : config.pmGridSize ** 2;
-    // CIC mass/density arrays, Fourier density, three spectral force fields and inverse fields.
-    const meshArrays = config.dimension === 3 ? 10 : 8;
+    // Runtime PM uses CIC density, Fourier work arrays and spectral force fields.
+    // Cosmological initialization briefly holds a Gaussian field, k magnitudes,
+    // sigma8 smoothing buffers and three complex 1LPT displacement fields (11
+    // Float64 mesh arrays), so budget one additional array conservatively.
+    const meshArrays =
+      config.scenario === 'cosmology' ? 12 : config.dimension === 3 ? 10 : 8;
     solverWorkspaceBytes += meshCells * meshArrays * 8 + n * 8;
   }
 

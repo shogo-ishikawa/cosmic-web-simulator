@@ -1,97 +1,116 @@
 # 計算科学基礎での演習案
 
-## 1. 計算量と実メモリを測る
+Cosmic Web Simulatorは、粒子が動く様子を見るだけでなく、設定・計算資源・数値解法・物理量・保存量を関連づけるための教材として使う。
 
-同じPlummer星団を用い、粒子数を128, 256, 512, 1024, 2048と変える。DirectとBarnes–Hutについて、開始前の推定ピークRAM、推定work/step、実測batch時間、現在メモリを記録する。
+## 1. `n³`と計算資源
 
-問い：Directのlog-log傾きは2へ近づくか。Barnes–Hutの方が速くなる粒子数は端末やWorker数で変わるか。理論計算量だけで実行時間を説明できるか。
+宇宙論モードで `n=8,16,32,64` を選び、総粒子数、PM cell数、開始前の推定peak RAM、1 batchの計算時間を記録する。
 
-## 2. Worker数とspeed-up
+問い：1軸を2倍にすると粒子数とmesh数は何倍になるか。なぜ3Dでは「少し解像度を上げる」だけでも急激に重くなるか。
 
-同一seed・同一粒子数でcompute Workerを1, 2, 4と変える。Direct、Barnes–Hut、SPHでbatch時間と推定ピークRAMを比較する。
+## 2. 粒子数とPM meshを分ける
 
-問い：Worker数を2倍にしても必ず2倍速くならないのはなぜか。配列複製、tree構築、同期、メモリ帯域はどのように効くか。PMが現在1 Worker固定なのはなぜか。
+同じ `n³` particle loadでmeshを変更する。自動設定 `Nmesh=n` と、手動で粗い／細かいmeshを比較する。
 
-## 3. 時間刻みと保存量
+問い：meshを細かくすると何が改善し、何は改善しないか。粒子Nyquist scale、force resolution、memory、FFT costを区別できるか。
 
-二体円軌道でtime stepを段階的に変え、相対エネルギー誤差、運動量、重心drift、軌道の閉じ方を比較する。
+## 3. 宇宙論的構造形成
 
-問い：見た目がほぼ同じでも保存量にはどの程度の差が出るか。誤差が単調に増える場合と振動する場合の違いは何か。
+Planck 2018、`32³`、同じseedで `z=49`、中間時刻、`z=0`のPNGと診断CSVを保存する。
 
-## 4. Softeningの役割
+観察量：
 
-Plummer星団または銀河衝突でsofteningを変える。
+- `RMS(delta)`
+- maximum `rho/rhobar`
+- density color bar
+- filament、node、voidの形成
 
-問い：小さすぎるsofteningは時間刻みと二体緩和へ何をもたらすか。大きすぎるsofteningは中心構造をどう変えるか。collisionless粒子が実在の星そのものではないとき、softeningは何を表すか。
+問い：各点は1暗黒物質粒子そのものか。密度色はparticle massか、phase-space densityか、PM configuration-space densityか。
 
-## 5. 2Dの二つの意味
+## 4. CDMとWDM
 
-同じ平面初期条件を、`3D Newton重力を平面拘束`と`真の2D Poisson`で計算する。
+同じseed、box、粒子数、meshでPlanck CDMとWDM presetを比較する。
 
-問い：距離に対する力の減衰が違うと、軌道・崩壊・外側粒子の振る舞いはどう変わるか。なぜ真の2D Poissonを3D宇宙論の高速版とは呼べないか。
+問い：大スケールの位相を揃えたまま小スケールpowerを抑えると、初期場と後期構造はどう変わるか。このtoy implementationで定量的なWDM制限を論じてよいか。
 
-## 6. Barnes–Hut opening angle
+## 5. 周期境界
 
-θを0.3, 0.5, 0.8, 1.2と変え、計算時間とDirect解との差を比較する。
+box端付近の粒子を追い、反対側へwrapすることを確認する。
 
-問い：速度と精度のtrade-offをどのように決めるべきか。粒子分布が一様な場合と強くclusterした場合で誤差は変わるか。
+問い：画面に隣接boxを26個描かなくても周期境界を実装できるのはなぜか。力計算の周期性と表示の複製は別問題だと説明できるか。
 
-## 7. Particle–Meshのmesh依存性
+## 6. 色・カラーバー・成分凡例
 
-宇宙論的周期boxでPM meshを16³, 32³, 64³へ変更し、推定メモリ、batch時間、最大密度、RMS密度contrastを比較する。
+宇宙論で速度、質量、密度を切り替える。銀河衝突で成分ラベルを選ぶ。微惑星リングで質量を選ぶ。
 
-問い：粒子数を固定してmeshだけ細かくすると何が改善し、何が改善しないか。PMメモリが3Dでmesh sizeの3乗に増えることを実測値から確認できるか。
+問い：
 
-## 8. 平均密度差し引き
+- equal-mass cosmologyで質量色が一様なのはなぜか。
+- galaxy A/Bの成分色は化学speciesか。
+- 3–97 percentile clipにはどのような利点と注意点があるか。
+- 点の大きさと質量を独立にした理由は何か。
 
-一様格子を初期条件としてPMを実行し、力がほぼゼロになることを確認する。その後、一方向へ小さなsin波変位を与える設定と比較する。
+## 7. 銀河の近点通過
 
-問い：周期宇宙で一様密度そのものに重力をかけず、密度contrastをsourceとする必要があるのはなぜか。
+銀河衝突を実行し、中心核間距離、最小距離、接近／離反状態、円盤の潮汐変形を記録する。
 
-## 9. 宇宙論presetとWDM
+問い：collisionlessな銀河衝突で、粒子同士が互いにすり抜けるのはなぜか。「中心が接触した瞬間」で自動停止しない理由は何か。live haloやgasがないことは軌道減衰へどう影響しうるか。
 
-Planck 2018、WMAP7、Open、Closed、WDMを同じseedで比較する。
+## 8. 微惑星リングと完全非弾性合体
 
-問い：背景膨張を変えることと初期power spectrumを変えることは同じか。低解像度boxで2 keV WDM差が見えにくい場合、どのscale・粒子数・meshが不足しているか。
+同じseedで合体半径や周回数を変え、最終粒子数、最大粒子質量、相対エネルギー変化を比較する。
 
-注意：現在のICは有限Fourier modeの教材版であり、σ8規格化や2LPTを含まない。結果を観測量の定量比較へ使わない。
+問い：合体で質量と運動量は保存されるが、運動エネルギーが保存されないのはなぜか。終了条件を「全粒子が合体するまで」にしない利点は何か。
 
-## 10. SPH kernelと近傍数
+## 9. DirectとBarnes–Hut
 
-Sod shock tubeでhを変え、平均近傍粒子数、shock幅、振動、計算時間を比較する。
+同じPlummer星団を用い、粒子数を128, 256, 512, 1024, 2048と変える。開始前の推定peak RAM、推定work/step、実測batch時間、相対エネルギー誤差を記録する。
 
-問い：hを大きくすることは単純に「精度を上げる」ことか。空間分解能とnoise低減のtrade-offを説明できるか。
+問い：理論計算量とbrowser上の実測が一致しない範囲があるのはなぜか。Worker起動、tree構築、memory copyの固定costを考えられるか。
 
-## 11. 人工粘性
+## 10. 時間刻みと保存量
 
-Sodまたはblast waveでα, βを変える。
+二体円軌道で `dt`を変え、軌道、`Delta E/|E0|`、`|P|`、`|L|`を比較する。
+
+問い：アニメーションが円軌道に見えるだけで精度を判断できないのはなぜか。
+
+## 11. 2D Newtonと真の2D Poisson
+
+同じ平面初期条件を、平面拘束3D Newtonと真の2D logarithmic Poissonで比較する。
+
+問い：2D表示と2D物理法則は同じ意味か。forceの距離依存性が違うと外側粒子の運動はどう変わるか。
+
+## 12. SPH kernelと近傍数
+
+Sod shock tubeでsmoothing lengthを変え、平均近傍粒子数、shock幅、振動、計算時間を比較する。
+
+問い：smoothing lengthを大きくすることは単純に「精度を上げる」ことか。空間分解能とnoise低減のtrade-offを説明できるか。
+
+## 13. 人工粘性
+
+Sodまたはblast waveで人工粘性係数を変える。
 
 問い：人工粘性が小さすぎる場合と大きすぎる場合に何が起きるか。物理粘性との違いは何か。
 
-## 12. Kelvin–Helmholtz不安定性
+## 14. Kelvin–Helmholtz不安定性
 
-seed、粒子数、h、Worker数を変え、渦の成長と計算時間を比較する。
+seed、粒子数、smoothing length、Worker数を変え、渦の成長と計算時間を比較する。
 
 問い：物理的不安定性と粒子配置由来のnoiseをどう区別するか。古典的density–entropy SPHで接触不連続が難しい理由は何か。
 
-## 13. 2D SPHと3D SPH
+## 15. 2D SPHと3D SPH
 
 同じ名称の初期条件を2Dと3Dで実行する。
 
 問い：2Dの「密度」は何か。kernel規格化、近傍数、同等の線形分解能に必要な粒子数はどう変わるか。
 
-## 14. Collisionlessとcollisional
-
-同じPlummer星団をcollisionless/Barnes–Hutとcollisional/Directで比較し、softeningとadaptive timestepを変える。
-
-問い：ここでいうcollisionalは「粒子が硬い球として接触する」という意味か。近接遭遇の定量計算にregularization、個別時間刻み、連星処理が必要なのはなぜか。
-
 ## 提出形式の例
 
 - 設定JSON
 - 診断CSV
-- 代表時刻のPNG
+- 初期・中間・最終PNG
 - 資源preflightのスクリーンショット
+- カラーバーまたは成分凡例を含む図
 - 300–500字の考察
 
-共有URLを使えば、教員が同じseed・物理設定・Worker希望数を再現できます。搭載RAMの手入力値は端末固有なので共有されません。
+共有URLを使えば、教員が同じseed・物理設定・Worker希望数を再現できる。搭載RAMの手入力値は端末固有なので共有されない。

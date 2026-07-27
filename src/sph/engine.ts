@@ -72,6 +72,59 @@ export class SphEngine implements SimulationEngine {
     };
   }
 
+  private particleTypeLabels(): string[] {
+    switch (this.config.scenario) {
+      case 'sod-shock':
+        return ['初期左側状態', '初期右側状態'];
+      case 'kelvin-helmholtz':
+        return ['初期中央高密度層', '初期外側低密度層'];
+      case 'blast-wave':
+        return ['周囲ガス', '初期高温領域'];
+      case 'gas-cloud':
+        return ['ガス粒子'];
+      case 'rotating-disk':
+        return ['初期外縁', '初期中間域', '初期中心域'];
+    }
+  }
+
+  private frameMetadata(): SimulationFrame['metadata'] {
+    const densityLabel = this.config.dimension === 2 ? 'SPH面密度 Σ' : 'SPH体積密度 ρ';
+    return {
+      positionLabel: 'SPH粒子位置',
+      positionUnit: 'code length',
+      scalarLabels: {
+        speed: '流体粒子速度 |v|',
+        mass: 'SPH粒子質量 m',
+        density: densityLabel,
+        internalEnergy: '比内部エネルギー u',
+        type: '初期成分ラベル',
+      },
+      scalarUnits: {
+        speed: 'code velocity',
+        mass: 'code mass',
+        density: this.config.dimension === 2 ? 'code mass/area' : 'code mass/volume',
+        internalEnergy: 'code energy/mass',
+        type: 'categorical',
+      },
+      logarithmicChannels: ['mass', 'density', 'internalEnergy'],
+      particleTypeLabels: this.particleTypeLabels(),
+      particleRepresentation:
+        '各点は計算で時間発展させる個々のSPH粒子です。連続流体をLagrange的にサンプリングしており、複数粒子を一つにまとめた表示ではありません。',
+      densityInterpretation:
+        this.config.dimension === 2
+          ? '近傍粒子を2次元kernelで平滑化した面密度Σです。'
+          : '近傍粒子を3次元kernelで平滑化した体積密度ρです。',
+    };
+  }
+
+  private terminationDescription(): string {
+    return `t=${this.config.endTime.toFixed(3)}、または安全上限 ${this.config.maxSteps.toLocaleString()} step。波面到達などの現象イベントでは自動停止しません。`;
+  }
+
+  private scenarioStatus(): string {
+    return `進行率=${Math.min(100, (100 * this.time) / Math.max(this.config.endTime, 1e-20)).toFixed(1)}%、平均近傍数=${this.derivatives.averageNeighbors.toFixed(1)}。`;
+  }
+
   private async computeDerivatives(): Promise<SphDerivatives> {
     const count = this.state.count;
     const hydro = await this.computeBackend.computeSphHydrodynamics({
@@ -156,15 +209,16 @@ export class SphEngine implements SimulationEngine {
   }
 
   public async step(): Promise<number> {
-    if (this.stepCount >= this.config.maxSteps) return 0;
+    if (this.stepCount >= this.config.maxSteps || this.time >= this.config.endTime - 1e-12) return 0;
     const accelerationLimit =
       this.derivatives.maximumAcceleration > 0
         ? 0.25 * Math.sqrt(this.smoothingLength / this.derivatives.maximumAcceleration)
         : this.config.timeStep;
-    const dt = Math.max(
-      1e-8,
-      Math.min(this.config.timeStep, this.derivatives.cflTimeStep, accelerationLimit),
+    const dt = Math.min(
+      Math.max(1e-8, Math.min(this.config.timeStep, this.derivatives.cflTimeStep, accelerationLimit)),
+      Math.max(0, this.config.endTime - this.time),
     );
+    if (!(dt > 0)) return 0;
 
     for (let i = 0; i < this.state.count; i += 1) {
       const offset = 3 * i;
@@ -250,6 +304,7 @@ export class SphEngine implements SimulationEngine {
       count,
       dimension: this.config.dimension,
       boxSize: this.config.boxSize,
+      metadata: this.frameMetadata(),
     };
   }
 
@@ -369,6 +424,8 @@ export class SphEngine implements SimulationEngine {
       maximumMachNumber: this.derivatives.maximumMachNumber,
       scaleFactor: null,
       redshift: null,
+      terminationDescription: this.terminationDescription(),
+      scenarioStatus: this.scenarioStatus(),
       note: dimensionalNote,
     };
   }

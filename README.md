@@ -2,33 +2,42 @@
 
 **Cosmic Web Simulator** is a browser-local laboratory for learning computational astrophysics through interactive **2D/3D gravity N-body**, **periodic FFT Particle–Mesh**, and **SPH hydrodynamics** calculations.
 
-> Current release: **v0.2.0 Public Beta**
+> Current release: **v0.3.0 Public Beta**
 > Target use: university courses, demonstrations, algorithm comparison, and preparation for larger production simulations
 > License: MIT
 
-![3D cosmological Particle–Mesh calculation](docs/preview-v0.2-cosmology-pm.png)
+![Cosmological structure growth at z = 0](docs/preview-v0.3-cosmology-z0.png)
 
-## What v0.2.0 adds
+## What v0.3.0 fixes
 
-The release adds a simulation preflight that estimates peak memory from the selected particle count, solver, mesh, render buffers, and Worker copies. It reports estimated GiB, percentage of browser-reported or manually entered RAM, percentage of the JavaScript heap limit when available, browser-visible logical processors, requested compute Workers, and the Workers that are actually active.
+Version 0.3.0 corrects two scientifically important initial-condition problems and removes ambiguous visualization semantics.
 
-It also adds actual multi-Worker kernels for Direct gravity, Barnes–Hut target ranges, and SPH density/hydrodynamic target ranges. Periodic cosmology now has a Particle–Mesh option with CIC deposition, mean-density subtraction, radix-2 FFT Poisson solution, centered spectral differentiation, and CIC force interpolation.
+- Cosmological particles are now initialized on an explicit `n³` Lagrangian lattice.
+- Automatic PM mesh selection uses `Nmesh = n` by default, with power-of-two FFT meshes.
+- Cosmological total mass is normalized to the mean matter density of the selected background instead of an arbitrary unit total mass.
+- A seeded Gaussian random field is filtered by a smooth matter-transfer shape, optionally WDM-suppressed, normalized discretely to the selected `σ8`, and converted to first-order Lagrangian/Zel'dovich displacements.
+- The default Planck-2018 `32³` run grows from small fluctuations at `z = 49` to visibly nonlinear structure by `z = 0`.
+- The galaxy-encounter preset now starts on a close, mildly bound near-parabolic passage rather than a high-angular-momentum fly-by that never overlaps.
+- The planetesimal-ring preset has an explicit reference-orbit stopping condition and a practical default runtime.
+- Every plotted point is identified as an individual simulation particle. The renderer does not bin several particles into a phase-space point.
+- Continuous quantities use an on-canvas color bar. Categorical components use a legend. The former arbitrary “particle species” coloring has been replaced by scenario-specific component labels.
+- Physical quantity definitions, color interpretation, periodic wrapping, scenario progress, and stopping conditions are displayed in the application.
 
-![Resource preflight dialog](docs/preview-v0.2-preflight.png)
+![Cosmological initial conditions at z = 49](docs/preview-v0.3-cosmology-initial.png)
 
 ## Numerical engines
 
 ### Gravity N-body
 
-- 2D or 3D particle state; all numerical state is stored in `Float64Array`.
+- 2D or 3D particle state stored in `Float64Array`.
 - 3D Newtonian gravity, either fully 3D or constrained to a plane.
 - True 2D Poisson gravity with logarithmic point potential and `1/r` force.
 - Direct summation, approximately `O(N²)`.
 - Barnes–Hut quadtree/octree, approximately `O(N log N)`, for open boundaries.
-- Periodic Particle–Mesh using CIC + FFT.
+- Periodic Particle–Mesh using CIC + radix-2 FFT.
 - Kick–Drift–Kick leapfrog integration.
 - Fixed or global acceleration-based adaptive timestep.
-- Open, periodic, and reflecting boundaries where physically supported.
+- Open, periodic, and reflecting boundaries where supported.
 - Collisionless and educational collisional regimes.
 - Optional finite-radius perfect mergers.
 
@@ -38,7 +47,7 @@ Initial-condition presets:
 - figure-eight three-body orbit
 - Plummer cluster
 - rotating disk galaxy
-- galaxy encounter
+- close galaxy encounter
 - planetesimal ring with mergers
 - periodic cosmological box
 
@@ -63,63 +72,107 @@ Initial-condition presets:
 
 ### Moving mesh
 
-Moving mesh is intentionally left as a separate future engine. Dynamic Voronoi connectivity, reconstruction, Riemann fluxes, moving faces, and mesh regularization are not minor extensions of SPH and should not be hidden inside the SPH implementation.
+Moving mesh remains a separate future engine. Dynamic Voronoi connectivity, reconstruction, Riemann fluxes, moving faces, and mesh regularization are not minor extensions of SPH and will not be hidden inside the SPH implementation.
 
-## Periodic cosmology mode
+## Cosmological periodic-box mode
 
-Cosmology mode provides the following background presets:
+Cosmology mode provides:
 
 - Planck 2018 ΛCDM
 - WMAP 7-year ΛCDM
 - open-universe teaching model
 - closed-universe teaching model
-- Planck background with a 2 keV WDM transfer suppression
+- Planck background with a 2 keV WDM suppression
 
-The gravitational field can be evolved with periodic Particle–Mesh. The initial conditions are still deliberately compact: a regular Lagrangian lattice is displaced using a finite collection of longitudinal Fourier modes. Background expansion uses the entered `Ωm`, `ΩΛ`, `Ωk`, radiation term, and constant `w0`.
+For a selected particles-per-axis value `n`, the three-dimensional particle count is exactly:
 
-This is **not** a replacement for production initial-condition generators or cosmological codes. It does not yet include CLASS/CAMB transfer functions, exact `σ8` normalization, 2LPT, individual timesteps, CIC-window deconvolution, or a production-calibrated comoving Hamiltonian. The UI labels these limitations explicitly.
+```text
+Nparticle = n³
+```
+
+The default automatic PM choice is:
+
+```text
+Nmesh = n
+PM cells = Nmesh³
+```
+
+The available values are powers of two because the bundled radix-2 FFT requires them. `Nmesh = n` gives approximately one particle per PM cell initially and is a balanced teaching default. A larger mesh improves force sampling below the mean particle spacing but raises memory and FFT cost; it does not create information absent from the particle load.
+
+The initial-condition path is:
+
+1. regular three-dimensional Lagrangian particle lattice;
+2. seeded real Gaussian white-noise field;
+3. FFT and smooth matter-transfer shaping;
+4. optional WDM small-scale suppression;
+5. discrete `σ8` normalization with an `8 Mpc/h` top-hat at `z = 0`;
+6. linear-growth scaling to the initial redshift;
+7. first-order Lagrangian/Zel'dovich displacement and peculiar velocity;
+8. periodic CIC + FFT PM evolution.
+
+Only the **fundamental periodic box** is rendered. No translated copies of neighboring boxes are overplotted. When a particle crosses a face, its coordinate is wrapped into the opposite face.
+
+This remains educational software rather than a production initial-condition generator. It uses a compact smooth transfer approximation, discrete box-mode normalization, 1LPT rather than 2LPT, no baryon acoustic feature model, no CLASS/CAMB table import, no particle-load glass, no CIC-window deconvolution, and no convergence-calibrated nonlinear statistics.
+
+## What the plotted particles and colors mean
+
+The canvas shows **individual simulation particles**, not phase-space bins.
+
+- In cosmology, each equal-mass macro-particle samples the continuous dark-matter phase-space distribution, but the canvas displays configuration-space position or a projection of it.
+- In ordinary N-body mode, each point is one gravitating numerical particle.
+- In SPH mode, each point is one Lagrangian fluid particle.
+
+Continuous channels display a color bar based on the visible particles' 3rd–97th percentile range. Values outside that range are clipped so a few extreme particles do not flatten all contrast. Mass, density, and specific internal energy are shown on a `log10` scale; speed is linear. Point size is not tied to particle mass.
+
+- **Speed**: the magnitude of each particle velocity. Cosmology uses peculiar speed and excludes the Hubble flow.
+- **Mass**: the mass of that individual numerical particle, not the mass summed within a pixel. It is uniform in equal-mass cosmology.
+- **Density**: available for PM cosmology as CIC configuration-space density interpolated back to each particle, displayed as `ρ/ρ̄`. It is not phase-space density. Direct and Barnes–Hut N-body runs do not currently estimate density.
+- **Specific internal energy**: SPH thermal energy per unit mass.
+- **Component label**: a categorical initial-condition label, such as galaxy A disk, galaxy A nucleus, galaxy B disk, galaxy B nucleus, or center star/planetesimal/merged body. It is not automatically a chemical species or a distinct dark-matter species.
+
+See [docs/PHYSICAL_QUANTITIES.md](docs/PHYSICAL_QUANTITIES.md) for the complete Japanese guide.
+
+## Scenario stopping conditions
+
+The app shows the active condition before and during each run.
+
+- **Cosmology**: stop at the requested final redshift or the maximum-step safety limit.
+- **Galaxy encounter**: stop at `t_end` or the maximum-step limit. It does not stop automatically at first pericenter or “contact,” because the collisionless macro-particles are allowed to interpenetrate.
+- **Planetesimal ring**: stop after the selected number of reference circular orbits at `M* = 1, r = 1`, or at the maximum-step limit. It does not wait until every particle merges.
+- **Other N-body/SPH presets**: stop at `t_end` or the maximum-step safety limit.
+
+Galaxy-nucleus separation, minimum separation, encounter phase, ring orbit count, and merger count are shown as live scenario status where applicable.
 
 ## Resource preflight and CPU selection
 
-The browser does not expose a guaranteed physical-core count or exact installed RAM on every platform. Cosmic Web Simulator therefore distinguishes:
-
-- browser-visible **logical processors**;
-- browser-provided **approximate RAM**, when available;
-- manually corrected installed RAM;
-- JavaScript heap limit, when a browser exposes it;
-- estimated simulation peak memory;
-- measured current application memory, when supported.
-
-The preflight estimate includes:
+Before initialization, the application estimates peak memory from:
 
 - numerical state arrays;
-- solver work arrays or tree overhead;
-- per-Worker copies;
+- PM mesh or tree workspace;
+- per-Worker copies and result arrays;
 - render-frame buffers;
 - renderer overhead;
 - diagnostic history;
 - a conservative safety margin.
 
-The Worker selector is a **parallelism budget**, not an operating-system CPU reservation. Direct, Barnes–Hut, and SPH use actual helper Workers when more than one is selected. The current radix-2 PM FFT runs in the coordinator Worker and is therefore fixed to one compute Worker. The UI remains on the main thread.
+It reports estimated GiB, percentage of browser-reported or manually entered RAM, JavaScript heap percentage where exposed, browser-visible logical processors, requested compute Workers, and active Workers.
 
-Configurations estimated at 90% or more of the entered RAM or exposed JavaScript heap are blocked by default. An explicit unsafe override is shown only for a blocked case. Estimates are deliberately conservative but cannot predict browser tab eviction, memory fragmentation, thermal throttling, or concurrent applications.
+The Worker selector is a parallelism budget, not an operating-system CPU reservation. Direct, Barnes–Hut, and SPH use helper Workers. The bundled PM FFT currently runs in the coordinator Worker and is fixed to one compute Worker.
 
 ## Visualization and reproducibility
 
 - perspective and orthographic 3D views
 - XY, XZ, and YZ projections
 - mouse rotation and zoom
-- speed, mass, density, internal-energy, and particle-type coloring
-- render-particle cap independent of simulation particle count
-- live diagnostics and history charts
-- total mass and relative mass error
-- energy, momentum, angular momentum, virial ratio, and center-of-mass drift where meaningful
-- PM maximum density and RMS density contrast
+- continuous color bars and categorical legends
+- scenario-specific quantity explanations
+- render-particle cap independent of simulated particle count
+- live diagnostics, stopping condition, and scenario progress
 - deterministic random seed
 - configuration JSON import/export
 - diagnostic CSV export
 - PNG export
-- complete settings encoded in a shareable URL
+- settings encoded in a shareable URL
 
 ## Parallel execution model
 
@@ -135,13 +188,13 @@ Coordinator Web Worker
 ├── executes serial PM FFT
 └── coordinates helper Workers
 
-Compute Web Workers (0–16)
+Compute Web Workers
 ├── Direct pair-range kernels
 ├── Barnes–Hut target-range kernels
 └── SPH density and hydrodynamic target ranges
 ```
 
-The public GitHub Pages build does not require `SharedArrayBuffer` or custom response headers. Typed arrays are sent to helper Workers using ordinary structured cloning, and the memory estimator includes the resulting duplication. This maximizes deployability; shared-memory and WebAssembly backends can be added later without changing the external engine contract.
+The public GitHub Pages build does not require `SharedArrayBuffer` or custom response headers. Typed arrays are transferred through ordinary Worker messaging, and the memory estimator includes the resulting duplication.
 
 ## Quick start
 
@@ -153,7 +206,7 @@ npm run verify
 npm run dev
 ```
 
-Then open:
+Open:
 
 ```text
 http://127.0.0.1:4173
@@ -162,11 +215,11 @@ http://127.0.0.1:4173
 Useful commands:
 
 ```bash
-npm run check    # strict TypeScript checks
-npm test         # numerical regression tests
-npm run build    # clean static GitHub Pages build in dist/
-npm run verify   # check + test + build
-npm run preview  # serve an existing dist/
+npm run check
+npm test
+npm run build
+npm run verify
+npm run preview
 ```
 
 ## GitHub Pages deployment
@@ -176,69 +229,54 @@ The included workflow performs strict type checking, all numerical tests, a clea
 1. Create an empty GitHub repository.
 2. Push this repository to `main`.
 3. In repository settings, select **GitHub Actions** as the Pages source.
-4. Wait for the `Deploy Cosmic Web Simulator to GitHub Pages` workflow.
+4. Wait for the deployment workflow to finish.
 
-All simulation calculations occur on the visitor's device. GitHub Pages only serves static files.
+All simulations run on the visitor's device. GitHub Pages only serves static files.
 
 ## Validation
 
-`npm test` currently runs 19 deterministic tests, including:
+`npm test` currently runs **22 deterministic tests**, including:
 
-- cosmology-preset regression values;
-- WDM transfer limits;
-- 2D and 3D SPH kernel normalization;
-- direct-force momentum symmetry;
-- true-2D `1/r` force scaling;
-- FFT round trip;
-- CIC mass conservation in 2D and 3D;
-- zero force for a uniform periodic PM lattice;
-- zero net force and finite density diagnostics for a perturbed PM lattice;
-- PM configuration compatibility and a full cosmological PM step;
-- Barnes–Hut comparison with Direct gravity;
-- serial/parallel-kernel agreement;
+- cosmology preset and WDM-transfer limits;
+- 2D/3D SPH kernel normalization;
+- direct-force momentum symmetry and true-2D `1/r` scaling;
+- FFT round trip and CIC mass conservation;
+- uniform and perturbed PM regression cases;
+- enforced `n³` cosmology and compatible automatic mesh selection;
+- meaningful contiguous component labels;
+- cosmological mean-density mass normalization;
+- nonlinear cosmological growth by `z = 0` with mass conservation;
+- close galaxy passage before the default end time;
+- Direct/Barnes–Hut and serial/parallel agreement;
 - resource-estimator scaling and safety blocking;
-- collisional-mode sanitization and adaptive timestep;
-- softened two-body energy and momentum conservation;
-- finite 2D/3D SPH initialization and mass conservation.
+- two-body and SPH invariants.
 
-See [docs/VALIDATION.md](docs/VALIDATION.md) for test scope, browser smoke tests, and remaining validation work.
-
-## Project structure
-
-```text
-public/                  static HTML, CSS, favicon
-src/core/                types, configuration, cosmology, resources, compute contract
-src/nbody/               Direct, Barnes–Hut, Particle–Mesh, state, ICs, engine
-src/sph/                 kernels, neighbor grid, parallel kernels, state, ICs, engine
-src/workers/             coordinator and compute Workers
-src/render/              Canvas renderer and diagnostic history
-scripts/                 build cleanup, static copy, local server
-tests/                   deterministic numerical regression tests
-docs/                    architecture, validation, and lecture exercises
-.github/workflows/       verified GitHub Pages deployment
-```
+See [docs/VALIDATION.md](docs/VALIDATION.md) for scope and remaining work.
 
 ## Scope and limitations
 
-Cosmic Web Simulator is educational numerical software. A visually plausible animation is not evidence that a calculation is converged or scientifically valid.
+A visually plausible animation is not evidence that a calculation is converged or scientifically valid.
 
 Important current limits include:
 
+- no CLASS/CAMB transfer input, 2LPT, glass load, TreePM, or production-calibrated cosmological integration;
+- no cosmological power-spectrum estimator yet;
+- no CIC-window deconvolution or PM-force convergence suite;
 - collisional N-body has no KS/chain regularization, block timesteps, or dedicated binary treatment;
 - periodic Direct gravity is a minimum-image comparison model, not an Ewald solution;
-- PM potential energy is not displayed because a consistent mesh-energy diagnostic is not yet implemented;
 - SPH uses fixed smoothing length and lacks modern viscosity/conductivity switches;
-- self-gravitating SPH is suitable for conceptual exploration rather than production collapse calculations;
-- Canvas rendering, Worker cloning, and browser heap policies set practical limits below native HPC codes.
+- self-gravitating SPH is for conceptual exploration rather than production collapse calculations;
+- Canvas rendering, Worker cloning, and browser heap policies limit practical scale below native HPC codes.
 
 ## Roadmap
 
-1. Single-mode cosmological growth and Einstein–de Sitter convergence tests.
-2. FFT Gaussian-random-field ICs and power-spectrum diagnostics.
-3. Adaptive SPH smoothing length with consistent `∇h` terms.
-4. Modern SPH dissipation switches and contact-discontinuity treatment.
-5. WebAssembly numerical backend and optional cross-origin-isolated shared memory.
-6. Separate moving-Voronoi finite-volume engine.
+1. Power-spectrum measurement and linear-growth comparison.
+2. Optional imported transfer tables and 2LPT.
+3. PM mesh/particle convergence exercises and CIC-window diagnostics.
+4. Adaptive SPH smoothing length with consistent `∇h` terms.
+5. Modern SPH dissipation switches and contact-discontinuity treatment.
+6. WebAssembly backend and optional shared-memory path.
+7. Separate moving-Voronoi finite-volume engine.
 
 ## Citation and contribution
 

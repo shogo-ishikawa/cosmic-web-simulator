@@ -28,7 +28,7 @@
       <div class="header-meta">
         <span class="header-chip">2D / 3D physics</span>
         <span class="header-chip header-chip--accent">Browser-local parallel compute</span>
-        <span class="version-label">v0.2.0 Public Beta</span>
+        <span class="version-label">v0.3.0 Public Beta</span>
       </div>
     </header>
 
@@ -172,7 +172,7 @@
                   <option value="mass">質量</option>
                   <option value="density">密度</option>
                   <option value="internalEnergy">内部エネルギー</option>
-                  <option value="type">粒子種</option>
+                  <option value="type">成分ラベル</option>
                 </select>
               </label>
               <button id="cameraResetButton" type="button" class="icon-button" title="カメラを初期位置へ">⟲</button>
@@ -250,18 +250,22 @@
             <div><dt>内部E</dt><dd id="diagInternal">—</dd></div>
             <div><dt>全E</dt><dd id="diagTotal">—</dd></div>
             <div><dt>ΔE / |E₀|</dt><dd id="diagEnergyError">—</dd></div>
-            <div><dt>総質量</dt><dd id="diagMass">—</dd></div>
+            <div><dt id="diagMassLabel">総質量</dt><dd id="diagMass">—</dd></div>
             <div><dt>ΔM / |M₀|</dt><dd id="diagMassError">—</dd></div>
             <div><dt>重心drift</dt><dd id="diagCenterOfMassDrift">—</dd></div>
             <div><dt>|P|</dt><dd id="diagMomentum">—</dd></div>
             <div><dt>|L|</dt><dd id="diagAngularMomentum">—</dd></div>
             <div><dt>2K / |U|</dt><dd id="diagVirial">—</dd></div>
             <div><dt>max |a|</dt><dd id="diagAcceleration">—</dd></div>
-            <div><dt>max ρ/Σ</dt><dd id="diagDensity">—</dd></div>
+            <div><dt id="diagDensityLabel">max ρ/Σ</dt><dd id="diagDensity">—</dd></div>
             <div><dt>RMS δρ/ρ̄</dt><dd id="diagDensityRms">—</dd></div>
             <div><dt>平均近傍数</dt><dd id="diagNeighbors">—</dd></div>
             <div><dt>max Mach</dt><dd id="diagMach">—</dd></div>
           </dl>
+          <div class="scenario-progress">
+            <div><span>進行状況</span><strong id="diagScenarioStatus">—</strong></div>
+            <div><span>終了条件</span><strong id="diagTermination">—</strong></div>
+          </div>
           <p id="diagnosticNote" class="diagnostic-note">初期条件を生成すると、数値計算法上の注意点が表示されます。</p>
         </section>
 
@@ -275,6 +279,18 @@
           <div id="conceptText" class="concept-text">
             <p><strong>標準：</strong>3次元Newton重力を3次元で計算し、画面へ射影します。</p>
             <p><strong>2D：</strong>平面拘束Newton重力と、真の2D Poisson対数ポテンシャルを分けています。</p>
+          </div>
+        </section>
+
+        <section class="panel-section quantity-card">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">HOW TO READ</span>
+              <h2>物理量の読み方</h2>
+            </div>
+          </div>
+          <div id="quantityGuide" class="quantity-guide">
+            <p>初期条件を生成すると、粒子・色・診断量の意味を問題設定に合わせて表示します。</p>
           </div>
         </section>
 
@@ -325,7 +341,7 @@
 
     <footer class="app-footer">
       <span>Educational browser simulation · 定量的な研究計算には、用途に応じて検証済みproduction codeを使用してください。</span>
-      <span>MIT License · v0.2.0 Public Beta</span>
+      <span>MIT License · v0.3.0 Public Beta</span>
     </footer>
 
     <script type="module" src="./src/main.js"></script>

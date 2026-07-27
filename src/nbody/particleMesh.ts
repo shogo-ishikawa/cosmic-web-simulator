@@ -14,6 +14,8 @@ export interface ParticleMeshResult {
   particleDensity: Float64Array;
   maximumAcceleration: number;
   maximumDensity: number;
+  meanDensity: number;
+  maximumDensityRatio: number;
   densityContrastRms: number;
   totalMeshMass: number;
   meshCellCount: number;
@@ -356,6 +358,8 @@ export function computeParticleMeshGravity(
     particleDensity,
     maximumAcceleration,
     maximumDensity,
+    meanDensity,
+    maximumDensityRatio: meanDensity > 0 ? maximumDensity / meanDensity : Number.NaN,
     densityContrastRms,
     totalMeshMass,
     meshCellCount: cells,
