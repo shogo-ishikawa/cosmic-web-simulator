@@ -64,6 +64,7 @@ interface SphHydroResponse {
   startIndex: number;
   acceleration: Float64Array;
   internalEnergyRate: Float64Array;
+  divergence: Float64Array;
   maximumSignalSpeed: number;
 }
 
@@ -359,11 +360,13 @@ export class ParallelComputeBackend implements ComputeBackend {
         );
         const acceleration = new Float64Array(3 * input.count);
         const internalEnergyRate = new Float64Array(input.count);
+        const divergence = new Float64Array(input.count);
         let maximumSignalSpeed = thermodynamics.maximumBaseSignalSpeed;
         for (const response of hydroResponses) {
           if (response.type !== 'sph-hydro') throw new Error('Unexpected SPH hydro Worker response.');
           acceleration.set(response.acceleration, 3 * response.startIndex);
           internalEnergyRate.set(response.internalEnergyRate, response.startIndex);
+          divergence.set(response.divergence, response.startIndex);
           maximumSignalSpeed = Math.max(maximumSignalSpeed, response.maximumSignalSpeed);
         }
         let maximumAcceleration = 0;
@@ -384,6 +387,7 @@ export class ParallelComputeBackend implements ComputeBackend {
           soundSpeed: thermodynamics.soundSpeed,
           acceleration,
           internalEnergyRate,
+          divergence,
           neighborCounts,
           maximumAcceleration,
           maximumMachNumber: thermodynamics.maximumMachNumber,

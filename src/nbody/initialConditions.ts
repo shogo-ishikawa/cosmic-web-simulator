@@ -94,6 +94,46 @@ function createTwoBody(config: NBodyConfig): NBodyInitialState {
   return finalize(particles, config);
 }
 
+function createGravityAssist(config: NBodyConfig): NBodyInitialState {
+  const particles: MutableParticles = { positions: [], velocities: [], masses: [], types: [] };
+  const starMass = 1;
+  const planetMass = 0.012;
+  const orbitalRadius = 2.2;
+  const orbitalSpeed = Math.sqrt(config.gravityConstant * starMass / orbitalRadius);
+  // The probe begins on a prograde inward trajectory and passes behind the
+  // moving planet. Its mass is dynamically negligible but remains visible.
+  appendParticle(particles, [0, 0, 0], [0, -planetMass * orbitalSpeed / starMass, 0], starMass, 0);
+  appendParticle(particles, [orbitalRadius, 0, 0], [0, orbitalSpeed, 0], planetMass, 1);
+  appendParticle(particles, [-3.8, -0.72, 0], [0.92, 0.21, 0], 1e-7, 2);
+  const initial = finalize(particles, config);
+  subtractCenterOfMassPosition(initial.positions, initial.masses, initial.actualCount, config.dimension);
+  subtractCenterOfMassVelocity(initial.velocities, initial.masses, initial.actualCount, config.dimension);
+  return initial;
+}
+
+function createColdCollapse(config: NBodyConfig, random: Random): NBodyInitialState {
+  const count = Math.max(32, config.particleCount);
+  const particles: MutableParticles = { positions: [], velocities: [], masses: [], types: [] };
+  const radiusMaximum = Math.min(1.6, 0.32 * config.boxSize);
+  for (let i = 0; i < count; i += 1) {
+    const radius = config.dimension === 3
+      ? radiusMaximum * random.uniform() ** (1 / 3)
+      : radiusMaximum * Math.sqrt(random.uniform());
+    const direction = random.unitVector(config.dimension);
+    const shell = radius < radiusMaximum / 3 ? 2 : radius < 2 * radiusMaximum / 3 ? 1 : 0;
+    appendParticle(
+      particles,
+      [radius * direction[0], radius * direction[1], config.dimension === 3 ? radius * direction[2] : 0],
+      [random.gaussian(0, 1), random.gaussian(0, 1), config.dimension === 3 ? random.gaussian(0, 1) : 0],
+      1 / count,
+      shell,
+    );
+  }
+  const initial = finalize(particles, config);
+  rescaleToVirial(initial, config);
+  return initial;
+}
+
 function createFigureEight(config: NBodyConfig): NBodyInitialState {
   const particles: MutableParticles = { positions: [], velocities: [], masses: [], types: [] };
   const velocityScale = Math.sqrt(config.gravityConstant);
@@ -534,8 +574,12 @@ export function createNBodyInitialState(config: NBodyConfig): NBodyInitialState 
   switch (config.scenario) {
     case 'two-body':
       return createTwoBody(config);
+    case 'gravity-assist':
+      return createGravityAssist(config);
     case 'figure-eight':
       return createFigureEight(config);
+    case 'cold-collapse':
+      return createColdCollapse(config, random);
     case 'plummer':
       return createPlummer(config, random);
     case 'disk-galaxy':

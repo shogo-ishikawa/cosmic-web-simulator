@@ -1,134 +1,217 @@
-# Validation strategy
+# 検証方針とv1.0.0検証結果
 
-The project is educational, but numerical credibility still requires invariants, analytic limits, deterministic regression cases, and serial/parallel agreement. A visually plausible animation is never used as a validation criterion.
+Cosmic Web Simulatorは教育用ソフトウェアですが、動画がもっともらしく見えることを「正しさ」の根拠にはしません。v1.0.0では、解析的極限、保存則、独立solver間比較、seed固定の回帰値、全公開シナリオの有限性、公開サイトの静的契約を組み合わせて検証しています。
 
-## Automated regression suite
+## 1. 最終検証コマンド
 
-`npm test` runs **22 deterministic tests**.
-
-### Cosmology and kernels
-
-1. Planck 2018 representative preset values.
-2. WDM transfer approaches unity at low `k` and suppresses high `k`.
-3. Numerical normalization of the 2D and 3D cubic-spline SPH kernels.
-
-### Direct and tree gravity
-
-4. Equal-and-opposite momentum symmetry for a Newtonian pair.
-5. `1/r` force scaling for the true 2D logarithmic Green function.
-6. Barnes–Hut acceleration comparison with Direct summation for a seeded random cloud.
-7. Disjoint Direct pair-range reduction agrees with the serial result.
-8. Barnes–Hut target ranges assemble exactly to the full-tree implementation.
-
-### Particle–Mesh and cosmological initial conditions
-
-9. Radix-2 complex FFT forward/inverse round trip.
-10. CIC deposition conserves mass in 2D and 3D periodic meshes.
-11. A uniform periodic lattice produces negligible force and density contrast.
-12. A perturbed lattice produces finite density/force, conserved mesh mass, and negligible net force.
-13. Cosmology enforces a three-dimensional `n³` particle lattice and compatible power-of-two PM mesh.
-14. Scenario component labels are contiguous and physically interpretable rather than index-derived pseudo-species.
-15. Cosmological particle mass reproduces the selected mean matter density, with one CDM or WDM macro-particle component.
-16. A seeded cosmological PM regression run grows from a linear field to nonlinear density contrast by `z=0` while conserving total mass.
-17. The default galaxy-encounter construction reaches a close overlapping passage before its stopping time.
-
-### SPH and resource execution
-
-18. SPH density and hydrodynamic target ranges agree with serial kernels.
-19. Resource estimates increase with particles and Worker copies, calculate RAM percentage, and block unsafe budgets.
-20. Collisional mode selects Direct gravity and the global timestep can shrink.
-21. A softened two-body orbit checks leapfrog energy, mass, center-of-mass, and momentum stability.
-22. 2D and 3D SPH initialization checks positive finite density, finite energy, mass conservation, and viable neighbor count.
-
-## Browser integration tests
-
-The built static site was served over HTTP and exercised in headless Chromium. The corrected cosmology path was tested with the default Planck-2018 configuration:
-
-```text
-particles: 32³ = 32,768
-PM mesh:   32³
-box:       50 Mpc/h
-z initial: 49
-z final:   0
-seed:      42
+```bash
+npm run verify
 ```
 
-Representative regression diagnostics were:
+このコマンドは、次を順に実行します。
 
 ```text
-z = 49: RMS(delta) ≈ 0.052, max(rho/rhobar) ≈ 1.22
-z = 0:  RMS(delta) ≈ 3.37,  max(rho/rhobar) ≈ 175
+TypeScript application strict check
+TypeScript test strict check
+38 deterministic numerical tests
+clean production build
+公開HTML・DOM ID・ES module graph・文書link・version contract検査
 ```
 
-These values demonstrate that the default no longer remains nearly uniform. They are implementation regression values, not converged scientific predictions: they depend on the finite box, discrete mode set, mesh, transfer approximation, and seed.
+v1.0.0の最終release buildでは、すべて成功しました。
 
-Verified browser paths include:
+## 2. 自動数値試験 **38件**
 
-- `n³` particle-count selection and automatic `Nmesh=n` explanation;
-- resource preflight for the `32³` particle/mesh configuration;
-- initial and final cosmological density-color views with a labeled `rho/rhobar` color bar;
-- one fundamental periodic box with wrap across its faces and no translated-box rendering;
-- categorical component legends for a galaxy encounter;
-- live galaxy nucleus separation/minimum separation and encounter phase;
-- scenario stopping-condition display;
-- JSON/CSV/PNG controls and projection controls;
-- no page, console, or request errors in the integration run.
+### 宇宙論・kernel・FFT
 
-## Interpretation of diagnostics
+1. Planck 2018代表パラメータ
+2. WDM transferの低波数極限と高波数抑制
+3. 2D／3D cubic-spline SPH kernelの数値規格化
+4. radix-2 FFTのforward／inverse round trip
+5. 2D／3D periodic CICの質量保存
+6. 一様周期格子のPM重力とdensity contrastが数値的にゼロ
+7. 摂動周期格子の有限な力、mesh質量保存、正味力ゼロ
+8. 3D `n³` cosmology loadと互換性のあるpower-of-two PM mesh
+9. 任意整数`n`に対するSpeed／Balanced／Resolution mesh policy
+10. macro-particle質量が選択した平均物質密度を再現
+11. seed固定PM計算が`z=0`までに非線形成長し、総質量を保存
 
-### Cosmological density
+### 重力N-body
 
-The PM solver deposits particle mass to the mesh with CIC, computes configuration-space density, and interpolates that density back to particle positions. The displayed scalar is `rho/rhobar`, not a six-dimensional phase-space density estimate. `RMS(delta)` is the mesh root-mean-square of `delta = rho/rhobar - 1`.
-
-### N-body energy
-
-Pair potential energy is evaluated only for non-PM runs with no more than 2,500 particles. A consistent periodic mesh-energy diagnostic has not yet been implemented, so PM potential and total energy are shown as unavailable rather than mixing incompatible definitions.
-
-Cosmological total energy is not treated as an isolated Newtonian conserved diagnostic because the expanding-coordinate equations use a different time-dependent Hamiltonian.
-
-### Galaxy encounter
-
-The test verifies a close first passage by tracking the positions of the two central-nucleus particles. This is not a test of a converged galaxy model: the disks are compact educational macro-particle systems without live dark-matter halos, bulges, gas, cooling, star formation, or dynamical-friction calibration.
-
-### Center of mass
-
-Center-of-mass drift is reported for open boundaries. A naive arithmetic drift across a periodic wrap is not meaningful and is omitted.
-
-### Memory
-
-The preflight reports an allocation estimate. The optional current-memory button uses the broadest browser API available, but the fallback may represent only the main JavaScript heap rather than the page plus Workers. The UI labels the scope.
-
-## Remaining high-priority validation
-
-### Cosmological PM
-
-- single sinusoidal-mode growth in Einstein–de Sitter and Lambda-CDM backgrounds;
-- convergence with scale-factor step and PM mesh size;
-- recovered initial and evolved power spectra;
-- force comparison against an independent periodic Green-function implementation;
-- CIC-window and discrete-gradient transfer characterization;
-- imported CLASS/CAMB transfer tables and baryonic acoustic features;
-- 1LPT versus 2LPT transients;
-- convergence of nonlinear statistics with `n`, `Nmesh`, box size, and seed.
-
-### Galaxy encounter and isolated N-body
-
-- eccentric Kepler phase and apsidal error versus timestep;
-- Barnes–Hut force-error distributions versus opening angle;
-- Plummer profile and virial-equilibrium evolution;
-- galaxy-orbit energy and angular-momentum convergence;
-- disk stability against particle number, softening, and missing halo components;
-- runtime scaling and parallel crossover measurements on several browsers.
+12. Newtonian pair forceの作用反作用
+13. 真の2D Poisson point forceの`1/r` scaling
+14. Barnes–HutとDirect summationの加速度比較
+15. Direct pair-range分割とserial resultの一致
+16. Barnes–Hut target-range分割とfull-tree resultの一致
+17. collisional modeがDirect法を選び、adaptive global timestepが縮小
+18. softened two-body leapfrogのenergy・mass・重心・運動量安定性
+19. 同じdtでForward Eulerのenergy driftがleapfrogより大きいこと
+20. galaxy-encounter presetが終了前に円盤の重なる近接通過へ到達
+21. 全公開N-body初期条件が有限で内部整合的
+22. 全公開N-bodyシナリオが授業用低解像度で複数step進む
 
 ### SPH
 
-- Sod density, pressure, and velocity profiles against a Riemann solution;
-- linear sound-wave speed and convergence;
-- Sedov shock-radius scaling;
-- periodic uniform-pressure acceleration near machine zero;
-- momentum and energy convergence versus timestep and smoothing length;
-- Kelvin–Helmholtz sensitivity to particle arrangement and artificial conductivity.
+23. SPH density／hydrodynamic target-rangeとserial kernelの一致
+24. 2D／3D SPHの正の有限密度、有限energy、質量保存、近傍数
+25. 全公開SPH初期条件が有限で内部整合的
+26. 全公開SPHシナリオが1 finite hydrodynamic step進む
+27. 全公開SPHシナリオの短時間multi-step stability sweep
+28. Tait EOSが有限かつ正のweakly-compressible pressureを生成
+29. compact-remnant explorerが有限で、islands modeでは非単調性を保持
 
-## Scientific scope
+### ALE moving mesh
 
-The current code is suitable for algorithm education, qualitative comparison, and controlled numerical exercises. It should not be used to publish halo statistics, nonlinear power spectra, fragmentation scales, stellar-collision rates, merger timescales, or shock-structure measurements without adding the missing physics and performing problem-specific convergence studies.
+30. 一様流と共移動するfaceに対するHLLC-ALE fluxのGalilean consistency
+31. fixed／moving periodic contact testのmass・momentum・energy保存
+32. 全公開moving-mesh初期条件が有限で内部整合的
+33. 全moving-meshシナリオが正のcell volumeを保って時間発展
+
+### 教材・資源・実行契約
+
+34. 連続した、物理的意味を持つcomponent label
+35. LOW／HIGH／BLOCKEDのresource-risk path
+36. 全guided-lab variantがsanitizeされ、有限なresource estimateを返す
+37. 全guided-lab base／variantがsmoke-test解像度で初期化・時間発展
+38. coordinator Worker protocolがN-body、SPH、ALEを初期化・stepし、全labに設問・hint・answerがあること
+
+## 3. 代表的な数値回帰値
+
+以下はv1.0.0の実装回帰値です。研究予測値やconvergence済みの物理結果ではありません。
+
+### 16³ cosmology PM
+
+```text
+particle load: 16³ = 4,096
+PM mesh:      32³
+z:            49 → 0
+initial RMS(delta): 0.0323388
+final RMS(delta):   1.35346
+final max(rho/rhobar): 29.0791
+mass error:          0
+steps:               49
+```
+
+この試験は、初期揺らぎがほぼ一様なまま停止せず、periodic PMで非線形density contrastへ成長することを確認します。finite box、seed、transfer approximation、mesh、stepに依存する実装回帰値です。
+
+### Galaxy encounter
+
+```text
+initial nucleus separation: 6.000
+minimum separation:         0.2394
+end time:                   14.0
+relative energy error:     -5.67e-3
+relative mass error:        0
+```
+
+中心核particleの距離を追跡し、二つの円盤が単に並進・回転するだけでなく、終了前に重なる近点通過へ到達することを確認します。
+
+### Euler／leapfrog comparison
+
+同じsoftened two-body initial conditionとdtに対して、代表値は次のとおりです。
+
+```text
+Leapfrog KDK relative energy error: 1.36e-11
+Forward Euler relative energy error: 3.05e-2
+```
+
+これは時間積分法の授業用比較であり、すべての問題で同じ誤差比になることを意味しません。
+
+### Fixed／moving ALE contact advection
+
+```text
+128 cells, periodic, 250 steps
+fixed mesh contact-width diagnostic:  0.1875
+moving mesh contact-width diagnostic: 0.0000
+mass error:   order 1e-16
+energy error: order 1e-15
+```
+
+同じ流体速度にmesh faceを追随させる1D ALE testでは、contact discontinuityのgrid-crossing diffusionが大きく減ることを確認します。これは1D first-order HLLC-ALEの教材testであり、2D／3D Voronoi moving meshの性能保証ではありません。
+
+## 4. Browser・public-site検査
+
+### Static contract validator
+
+clean build後の`dist/`に対して、次を自動検査します。
+
+- UI versionとpackage versionが`1.0.0`
+- N-body／SPH／Moving meshの3 engine tab
+- `main.ts`が参照するDOM IDの存在と重複なし
+- compiled ES moduleの相対import解決
+- source／built documentation link
+- scientific warning、guided lab、export controls
+- configuration JSON、diagnostics CSV、PNG、share URL、Markdown report
+- moving-mesh tabがdisabled placeholderではないこと
+
+### Headless Chromium checks
+
+compiled numerical modulesをheadless Chromiumへ読み込み、以下の実計算とCanvas rendererを確認しました。
+
+- 16³ cosmology PMを`z=49`から`z=0`まで実行し、density projectionとcolor barを描画
+- 900-particle SPH supernova-remnant educational modelを時間発展し、shock-radius proxy、compact-remnant marker、velocity vectorを描画
+- 128-cell HLLC-ALE contact advectionをfixed／moving meshで比較描画
+- full UIのcontrol、resource panel、guided lab、diagnostics、color legend、responsive layoutをheadless browserでrender
+
+検証画像:
+
+- `docs/preview-v1.0-ui.png`
+- `docs/preview-v1.0-cosmology-actual.png`
+- `docs/preview-v1.0-supernova-actual.png`
+- `docs/preview-v1.0-ale-contact-actual.png`
+
+GitHub Pagesへdeployした後は、実公開URLからもう一度、Worker起動、各engineの1 batch、download controls、mobile表示を確認してください。これはhosting headersやbrowser extensionまでrelease archive内で保証できないためです。
+
+## 5. 診断量の解釈
+
+### Cosmological density
+
+PM meshへCICでmass assignmentし、configuration-space densityをparticle位置へ補間した`rho/rhobar`です。6次元phase-space densityではありません。`RMS(delta)`はmesh上の`delta = rho/rhobar - 1`のroot-mean-squareです。
+
+### N-body energy
+
+pair potential energyは非PMかつ診断上現実的な粒子数でのみ評価します。periodic PMに対して未整合なpair potentialを混ぜず、利用できないenergyは`N/A`にします。expanding cosmologyでは孤立Newton系の単純な`K+U`を保存量として扱いません。
+
+### SPH densityとtemperature
+
+2Dではsurface density、3Dではvolume densityです。temperatureはEOSに基づくcode-unit proxyであり、物理単位への校正をしていないscenarioではKelvinではありません。supernovaのcompact-remnant outcomeは教育用prescriptionであり、SPHがcore collapseを第一原理計算した結果ではありません。
+
+### Memoryとruntime
+
+preflightのmemoryはallocation estimateです。runtimeはsolver work modelとbrowser内batch実測を分けて表示します。Worker数はCPU coreの予約やaffinityではなく、browser schedulerへ許可するparallel task数です。
+
+## 6. 未完了の研究精度検証
+
+### Cosmology
+
+- single-mode growth against independent linear theory
+- time-step、particle、mesh、box、seed convergence
+- initial／evolved power spectrum recovery
+- independent periodic Green-function comparison
+- CIC window、discrete gradient、Nyquist response
+- CLASS／CAMB transfer table、BAO、2LPT
+
+### N-body
+
+- long-term Kepler phase／apsidal error
+- force-error distribution versus Barnes–Hut opening angle
+- Plummer density profile and relaxation convergence
+- galaxy model convergence with live halo／bulge／gas
+
+### SPH
+
+- Sod profile against an exact Riemann solution
+- sound-wave convergence order
+- Sedov shock-radius scaling over a resolved dynamic range
+- particle-by-particle adaptive smoothing with grad-h terms
+- modern pressure-entropy SPH、conductivity、MHD、cooling／chemistry
+- Jeans-resolution enforcement and sink particles
+
+### Moving mesh
+
+- high-order reconstruction and slope limiting
+- multidimensional mesh connectivity and topology changes
+- 2D／3D Voronoi geometry
+- independent Riemann-solver comparison
+
+したがって、v1.0.0は**大学の数値計算法教育、定性的比較、controlled numerical experiment**には利用できますが、precision cosmology、star-formation prediction、core-collapse outcome prediction、engineering liquid designには使用しないでください。

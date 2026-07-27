@@ -1,7 +1,7 @@
 import { type ComputeBackend, SerialComputeBackend } from '../core/compute.js';
 import { cosmologicalParticleMassMsunH, expansionE } from '../core/cosmology.js';
 import { applyBoundary, minimumImage, vectorMagnitude } from '../core/math.js';
-import type { DiagnosticsSnapshot, NBodyConfig, SimulationEngine, SimulationFrame } from '../core/types.js';
+import type { DiagnosticsSnapshot, NBodyConfig, ScenarioMetric, SimulationEngine, SimulationFrame } from '../core/types.js';
 import { computePairPotentialEnergy } from './direct.js';
 import { createNBodyInitialState } from './initialConditions.js';
 import { computeParticleMeshGravity } from './particleMesh.js';
@@ -124,8 +124,12 @@ export class NBodyEngine implements SimulationEngine {
     switch (this.config.scenario) {
       case 'two-body':
         return ['天体A', '天体B'];
+      case 'gravity-assist':
+        return ['恒星', '惑星', '探査機'];
       case 'figure-eight':
         return ['天体1', '天体2', '天体3'];
+      case 'cold-collapse':
+        return ['初期外層', '初期中間層', '初期中心層'];
       case 'plummer':
         return ['等質量の星粒子'];
       case 'disk-galaxy':
@@ -143,42 +147,54 @@ export class NBodyEngine implements SimulationEngine {
     const cosmology = this.config.scenario === 'cosmology';
     const densityLabel = cosmology
       ? '局所密度比 ρ/ρ̄'
-      : this.config.dimension === 2
-        ? '局所面密度 Σ'
-        : '局所密度 ρ';
+      : this.config.dimension === 2 ? '局所面密度 Σ' : '局所密度 ρ';
+    const available = this.config.solver === 'particle-mesh'
+      ? ['speed', 'radialVelocity', 'mass', 'density', 'type'] as const
+      : ['speed', 'radialVelocity', 'mass', 'type'] as const;
     return {
       positionLabel: cosmology ? 'comoving position' : '粒子位置',
       positionUnit: cosmology ? 'Mpc/h' : 'code length',
       scalarLabels: {
         speed: cosmology ? 'peculiar speed |vpec|' : '粒子速度 |v|',
+        radialVelocity: '重心基準の半径方向速度 vᵣ',
         mass: cosmology ? 'macro-particle mass' : '粒子質量 m',
         density: densityLabel,
-        internalEnergy: '比内部エネルギー u',
+        pressure: '圧力 P（N-bodyでは未定義）',
+        temperature: '温度（N-bodyでは未定義）',
+        mach: 'Mach数（N-bodyでは未定義）',
+        divergence: '速度発散（N-bodyでは未定義）',
+        internalEnergy: '内部エネルギー（N-bodyでは未定義）',
         type: '成分ラベル',
       },
       scalarUnits: {
-        speed: cosmology ? 'km/s' : 'code velocity',
+        speed: cosmology ? 'km/s' : 'code velocity', radialVelocity: cosmology ? 'km/s' : 'code velocity',
         mass: cosmology ? 'Msun/h' : 'code mass',
         density: cosmology ? 'dimensionless' : this.config.dimension === 2 ? 'code mass/area' : 'code mass/volume',
-        internalEnergy: 'code energy/mass',
-        type: 'categorical',
+        pressure: 'not available', temperature: 'not available', mach: 'not available', divergence: 'not available',
+        internalEnergy: 'not available', type: 'categorical',
       },
-      logarithmicChannels: ['mass', 'density', 'internalEnergy'],
+      logarithmicChannels: ['mass', 'density'],
+      divergingChannels: ['radialVelocity'],
+      availableChannels: [...available],
       particleTypeLabels: this.particleTypeLabels(),
       particleRepresentation: cosmology
         ? '各点は暗黒物質位相空間分布をサンプリングする等質量macro-particleです。複数粒子を一つにまとめた表示ではありません。'
-        : '各点は計算で時間発展させている個々のN-body粒子です。',
+        : '各点は計算で時間発展させている個々のN-body particleです。',
       densityInterpretation: cosmology
         ? 'PM mesh上のCIC密度を粒子位置へ補間したρ/ρ̄です。位相空間密度ではありません。'
         : this.config.solver === 'particle-mesh'
           ? 'CICでmeshへ割り当てたconfiguration-space密度を粒子位置へ再補間しています。'
           : 'Direct/Barnes–Hut N-bodyでは密度推定を行わないため、この色は利用できません。',
+      renderPrimitive: 'particles',
     };
   }
 
   private terminationDescription(): string {
     if (this.config.scenario === 'cosmology') {
       return `final redshift z=${this.config.finalRedshift}（a=${(1 / (1 + this.config.finalRedshift)).toFixed(4)}）到達、または安全上限 ${this.config.maxSteps.toLocaleString()} step。`;
+    }
+    if (this.config.scenario === 'gravity-assist') {
+      return `t=${this.config.endTime.toFixed(3)}、または安全上限 ${this.config.maxSteps.toLocaleString()} step。探査機がbox外へ出てもopen boundaryでは計算を継続します。`;
     }
     if (this.config.scenario === 'planetesimal-ring') {
       return `r=1の基準軌道を${this.config.ringOrbitCount.toLocaleString(undefined, { maximumFractionDigits: 2 })}周（t=${this.config.endTime.toFixed(3)}）した時点、または安全上限 ${this.config.maxSteps.toLocaleString()} step。粒子数が1になるまで自動延長はしません。`;
@@ -203,6 +219,9 @@ export class NBodyEngine implements SimulationEngine {
         ? firstPassageOccurred ? '再接近中（最初の近点通過済み）' : '接近中'
         : firstPassageOccurred ? '離反中（近点通過後）' : '離反中';
       return `中心核間距離=${Number.isFinite(this.currentGalaxySeparation) ? this.currentGalaxySeparation.toFixed(3) : '—'}、最小距離=${Number.isFinite(this.minimumGalaxySeparation) ? this.minimumGalaxySeparation.toFixed(3) : '—'}（${phase}）。`;
+    }
+    if (this.config.scenario === 'gravity-assist') {
+      return `進行率=${Math.min(100, (100 * this.time) / Math.max(this.config.endTime, 1e-20)).toFixed(1)}%。探査機の速度と惑星距離は追加診断に表示します。`;
     }
     if (this.config.scenario === 'planetesimal-ring') {
       const referencePeriod = 2 * Math.PI / Math.sqrt(Math.max(this.config.gravityConstant, 1e-12));
@@ -301,6 +320,23 @@ export class NBodyEngine implements SimulationEngine {
     const dt = Math.min(this.selectNewtonianTimeStep(), Math.max(0, this.config.endTime - this.time));
     if (!(dt > 0)) return 0;
     const count = this.state.count;
+    if (this.config.integrator === 'euler') {
+      for (let i = 0; i < count; i += 1) {
+        const offset = 3 * i;
+        for (let axis = 0; axis < this.config.dimension; axis += 1) {
+          const index = offset + axis;
+          this.state.positions[index] = (this.state.positions[index] ?? 0) + dt * (this.state.velocities[index] ?? 0);
+          this.state.velocities[index] = (this.state.velocities[index] ?? 0) + dt * (this.accelerations[index] ?? 0);
+        }
+        if (this.config.dimension === 2) { this.state.positions[offset + 2] = 0; this.state.velocities[offset + 2] = 0; }
+      }
+      applyBoundary(this.state.positions, this.state.velocities, this.state.count, this.config.dimension, this.config.boxSize, this.config.boundary);
+      if (this.config.contactModel === 'merge' && this.config.collisionRadius > 0) this.mergeContacts();
+      await this.recomputeAccelerations();
+      this.time += dt;
+      this.updateEncounterMetrics();
+      return dt;
+    }
     for (let i = 0; i < count; i += 1) {
       const offset = 3 * i;
       this.state.velocities[offset] = (this.state.velocities[offset] ?? 0) + 0.5 * dt * (this.accelerations[offset] ?? 0);
@@ -478,31 +514,34 @@ export class NBodyEngine implements SimulationEngine {
     const velocities = new Float32Array(3 * count);
     const masses = new Float32Array(count);
     const density = new Float32Array(count);
+    const radialVelocity = new Float32Array(count);
     const cosmological = this.config.scenario === 'cosmology';
     const physicalParticleMass = cosmological
       ? cosmologicalParticleMassMsunH(this.config.boxSize, count, this.config.cosmology)
       : 0;
     const peculiarVelocityScale = cosmological ? 100 * this.scaleFactor : 1;
+    const center = this.computeMassCenter().centerOfMass;
 
     for (let i = 0; i < 3 * count; i += 1) {
       positions[i] = this.state.positions[i] ?? 0;
       velocities[i] = (this.state.velocities[i] ?? 0) * peculiarVelocityScale;
     }
     for (let i = 0; i < count; i += 1) {
+      const offset = 3 * i;
       masses[i] = cosmological ? physicalParticleMass : (this.state.masses[i] ?? 0);
       density[i] = this.particleDensity[i] ?? 0;
+      const x = (this.state.positions[offset] ?? 0) - center[0];
+      const y = (this.state.positions[offset + 1] ?? 0) - center[1];
+      const z = (this.state.positions[offset + 2] ?? 0) - center[2];
+      const radius = Math.max(vectorMagnitude(x, y, z), 1e-12);
+      radialVelocity[i] = peculiarVelocityScale * (x * (this.state.velocities[offset] ?? 0) + y * (this.state.velocities[offset + 1] ?? 0) + z * (this.state.velocities[offset + 2] ?? 0)) / radius;
     }
     return {
-      positions,
-      velocities,
-      masses,
-      density,
-      internalEnergy: new Float32Array(count),
-      particleTypes: this.state.particleTypes.slice(),
-      count,
-      dimension: this.config.dimension,
-      boxSize: this.config.boxSize,
-      metadata: this.frameMetadata(),
+      positions, velocities, masses, density,
+      pressure: new Float32Array(count), temperature: new Float32Array(count), machNumber: new Float32Array(count),
+      radialVelocity, divergence: new Float32Array(count), internalEnergy: new Float32Array(count),
+      particleTypes: this.state.particleTypes.slice(), cellWidths: new Float32Array(count), annotations: [],
+      count, dimension: this.config.dimension, boxSize: this.config.boxSize, metadata: this.frameMetadata(),
     };
   }
 
@@ -526,6 +565,49 @@ export class NBodyEngine implements SimulationEngine {
         ? computePairPotentialEnergy(this.state.positions, this.state.masses, this.state.count, this.gravityOptions())
         : Number.NaN;
     return { kinetic, potential, total: Number.isFinite(potential) ? kinetic + potential : Number.NaN };
+  }
+
+  private halfMassRadius(center: [number, number, number]): number {
+    const rows: Array<{ r: number; m: number }> = [];
+    let total = 0;
+    for (let i = 0; i < this.state.count; i += 1) {
+      const offset = 3 * i;
+      const m = this.state.masses[i] ?? 0;
+      rows.push({ r: vectorMagnitude((this.state.positions[offset] ?? 0) - center[0], (this.state.positions[offset + 1] ?? 0) - center[1], (this.state.positions[offset + 2] ?? 0) - center[2]), m });
+      total += m;
+    }
+    rows.sort((a, b) => a.r - b.r);
+    let cumulative = 0;
+    for (const row of rows) { cumulative += row.m; if (cumulative >= 0.5 * total) return row.r; }
+    return rows.at(-1)?.r ?? 0;
+  }
+
+  private scenarioMetrics(center: [number, number, number]): ScenarioMetric[] {
+    const metrics: ScenarioMetric[] = [];
+    if (this.config.scenario === 'two-body') {
+      const dx = (this.state.positions[3] ?? 0) - (this.state.positions[0] ?? 0);
+      const dy = (this.state.positions[4] ?? 0) - (this.state.positions[1] ?? 0);
+      const dz = (this.state.positions[5] ?? 0) - (this.state.positions[2] ?? 0);
+      metrics.push({ label: '二体間距離', value: vectorMagnitude(dx, dy, dz).toFixed(5), interpretation: '円軌道ならほぼ一定です。積分誤差が大きいと変動します。' });
+    }
+    if (this.config.scenario === 'gravity-assist' && this.state.count >= 3) {
+      const probe = 6; const planet = 3;
+      const probeSpeed = vectorMagnitude(this.state.velocities[probe] ?? 0, this.state.velocities[probe + 1] ?? 0, this.state.velocities[probe + 2] ?? 0);
+      const separation = vectorMagnitude((this.state.positions[probe] ?? 0) - (this.state.positions[planet] ?? 0), (this.state.positions[probe + 1] ?? 0) - (this.state.positions[planet + 1] ?? 0), (this.state.positions[probe + 2] ?? 0) - (this.state.positions[planet + 2] ?? 0));
+      metrics.push({ label: '探査機速度', value: probeSpeed.toFixed(4), interpretation: '恒星基準系での速度です。惑星とのエネルギー交換を観察します。' }, { label: '惑星–探査機距離', value: separation.toFixed(4) });
+    }
+    if (['cold-collapse', 'plummer', 'disk-galaxy'].includes(this.config.scenario)) {
+      metrics.push({ label: '半質量半径 R50', value: this.halfMassRadius(center).toFixed(4), interpretation: '粒子質量の半分を含む半径です。収縮・膨張の定量指標です。' });
+    }
+    if (this.config.scenario === 'planetesimal-ring') {
+      let maxMass = 0; let total = 0;
+      for (const mass of this.state.masses) { maxMass = Math.max(maxMass, mass); total += mass; }
+      metrics.push({ label: '最大成長体の質量比', value: `${(100 * maxMass / Math.max(total, 1e-12)).toFixed(2)}%`, interpretation: '中心星を含む場合は成分ラベルと併せて解釈してください。' });
+    }
+    if (this.config.scenario === 'cosmology') {
+      metrics.push({ label: 'RMS δ', value: Number.isFinite(this.densityContrastRms) ? this.densityContrastRms.toFixed(4) : '—', interpretation: '密度contrastのbox内RMS。非線形成長の目安です。' }, { label: 'PM cell幅', value: `${(this.config.boxSize / this.config.pmGridSize).toFixed(3)} Mpc/h`, interpretation: '力分解能は粒子間隔とmesh cell幅の粗い方に制限されます。' });
+    }
+    return metrics;
   }
 
   public getDiagnostics(computeMilliseconds = 0): DiagnosticsSnapshot {
@@ -626,14 +708,17 @@ export class NBodyEngine implements SimulationEngine {
           : Number.NaN,
       maximumAcceleration: this.maximumAcceleration,
       maximumDensity: this.maximumMeshDensity,
+      minimumDensity: Number.NaN,
       densityContrastRms: this.densityContrastRms,
       averageNeighbors: Number.NaN,
       maximumMachNumber: Number.NaN,
+      smoothingLength: Number.NaN,
       scaleFactor: cosmological ? this.scaleFactor : null,
       redshift,
       terminationDescription: this.terminationDescription(),
       scenarioStatus: this.scenarioStatus(),
-      note,
+      scenarioMetrics: this.scenarioMetrics(currentCenterOfMass),
+      note: `${note}${note ? ' ' : ''}Integrator=${this.config.integrator}.`,
     };
   }
 }

@@ -1,10 +1,16 @@
 declare const process: { exitCode?: number };
 
 import {
+  MESH_SCENARIOS,
+  N_BODY_SCENARIOS,
+  SPH_SCENARIOS,
+  automaticPmGridSize,
   defaultVisualizationConfig,
+  getDefaultMeshConfig,
   getDefaultNBodyConfig,
   getDefaultSphConfig,
   sanitizeConfig,
+  sanitizeVisualizationConfig,
 } from '../src/core/config.js';
 import { prepareSphThermodynamics } from '../src/core/compute.js';
 import {
@@ -14,7 +20,15 @@ import {
 } from '../src/core/cosmology.js';
 import { Random } from '../src/core/random.js';
 import { estimateResources } from '../src/core/resources.js';
-import type { HardwareProfile, NBodyConfig, RuntimeConfig } from '../src/core/types.js';
+import type {
+  HardwareProfile,
+  NBodyConfig,
+  RuntimeConfig,
+  SimulationConfig,
+  SphScenario,
+  WorkerRequest,
+  WorkerResponse,
+} from '../src/core/types.js';
 import { computeBarnesHutGravity, computeBarnesHutGravityRange } from '../src/nbody/barnesHut.js';
 import { computeDirectGravity, computeDirectGravityPairRange } from '../src/nbody/direct.js';
 import { NBodyEngine } from '../src/nbody/engine.js';
@@ -28,6 +42,9 @@ import { SphEngine } from '../src/sph/engine.js';
 import { createSphInitialState } from '../src/sph/initialConditions.js';
 import { cubicSplineKernel } from '../src/sph/kernel.js';
 import { computeSphDensityRange, computeSphHydroRange } from '../src/sph/parallelKernels.js';
+import { estimateCompactRemnant } from '../src/sph/remnant.js';
+import { MovingMeshEngine, hllAleFlux } from '../src/mesh/engine.js';
+import { GUIDED_LABS } from '../src/education/lessons.js';
 
 interface TestCase {
   name: string;
@@ -274,8 +291,8 @@ const tests: TestCase[] = [
       config.pmGridSize = 45;
       config.boundary = 'open';
       const sanitized = sanitizeConfig(config) as NBodyConfig;
-      assert(sanitized.cosmologyParticlesPerAxis === 32, 'particle side should snap to an allowed power of two');
-      assert(sanitized.particleCount === 32 ** 3, 'sanitized particle count must remain n^3');
+      assert(sanitized.cosmologyParticlesPerAxis === 31, 'arbitrary integer particle side should be retained');
+      assert(sanitized.particleCount === 31 ** 3, 'sanitized particle count must remain n^3');
       assert(sanitized.pmGridSize === 32, 'manual PM mesh should round to the nearest power of two');
       assert(sanitized.boundary === 'periodic' && sanitized.solver === 'particle-mesh', 'cosmology must restore periodic PM compatibility');
     },
@@ -511,6 +528,10 @@ const tests: TestCase[] = [
         gamma: 5 / 3,
         minimumInternalEnergy: 1e-4,
         cfl: 0.25,
+        equationOfState: 'ideal-gas' as const,
+        liquidRestDensity: 1000,
+        liquidSoundSpeed: 20,
+        liquidGamma: 7,
         options,
       };
       const thermo = prepareSphThermodynamics(input, density, neighbors);
@@ -632,6 +653,416 @@ const tests: TestCase[] = [
       }
     },
   },
+  {
+    name: 'Automatic PM policies support arbitrary n-cubed particle lattices',
+    run: () => {
+      assert(automaticPmGridSize(40, 'speed') === 32, 'speed policy should use the lower radix-2 mesh');
+      assert(automaticPmGridSize(40, 'balanced') === 32, 'balanced policy should choose the nearest radix-2 mesh');
+      assert(automaticPmGridSize(40, 'resolution') === 64, 'resolution policy should use the upper radix-2 mesh');
+      const config = getDefaultNBodyConfig('cosmology', 3);
+      config.cosmologyParticlesPerAxis = 47;
+      config.pmGridMode = 'auto';
+      config.pmGridPolicy = 'resolution';
+      const sanitized = sanitizeConfig(config) as NBodyConfig;
+      assert(sanitized.particleCount === 47 ** 3, '47^3 particles should be accepted');
+      assert(sanitized.pmGridSize === 64, '47 particles per axis should use a 64^3 resolution mesh');
+    },
+  },
+  {
+    name: 'Every public scenario has a finite, internally consistent initial state',
+    run: () => {
+      for (const entry of N_BODY_SCENARIOS) {
+        const config = getDefaultNBodyConfig(entry.key, entry.key === 'planetesimal-ring' ? 2 : 3);
+        if (entry.key === 'cosmology') config.cosmologyParticlesPerAxis = 8;
+        else config.particleCount = Math.min(config.particleCount, 180);
+        const sanitized = sanitizeConfig(config) as NBodyConfig;
+        const state = createNBodyInitialState(sanitized);
+        assert(state.actualCount > 0, `${entry.key}: empty N-body state`);
+        assert(state.positions.length === 3 * state.actualCount, `${entry.key}: position length mismatch`);
+        assert(Array.from(state.positions).every(Number.isFinite), `${entry.key}: non-finite position`);
+        assert(Array.from(state.velocities).every(Number.isFinite), `${entry.key}: non-finite velocity`);
+        assert(Array.from(state.masses).every((value) => Number.isFinite(value) && value > 0), `${entry.key}: invalid mass`);
+      }
+      for (const entry of SPH_SCENARIOS) {
+        const config = getDefaultSphConfig(entry.key, ['stable-cloud', 'jeans-collapse', 'rotating-cloud'].includes(entry.key) ? 3 : 2);
+        config.particleCount = config.dimension === 3 ? 125 : 196;
+        const sanitized = sanitizeConfig(config);
+        assert(sanitized.engine === 'sph', `${entry.key}: sanitization changed engine`);
+        const state = createSphInitialState(sanitized as ReturnType<typeof getDefaultSphConfig>);
+        assert(state.actualCount > 0, `${entry.key}: empty SPH state`);
+        assert(Array.from(state.positions).every(Number.isFinite), `${entry.key}: non-finite position`);
+        assert(Array.from(state.velocities).every(Number.isFinite), `${entry.key}: non-finite velocity`);
+        assert(Array.from(state.masses).every((value) => Number.isFinite(value) && value > 0), `${entry.key}: invalid mass`);
+        assert(Array.from(state.internalEnergy).every((value) => Number.isFinite(value) && value >= 0), `${entry.key}: invalid internal energy`);
+      }
+      for (const entry of MESH_SCENARIOS) {
+        const config = getDefaultMeshConfig(entry.key);
+        config.cellCount = 64;
+        const engine = new MovingMeshEngine(config);
+        engine.initialize();
+        const frame = engine.getFrame();
+        assert(frame.count === 64, `${entry.key}: wrong cell count`);
+        assert(Array.from(frame.density).every((value) => Number.isFinite(value) && value > 0), `${entry.key}: invalid cell density`);
+      }
+    },
+  },
+  {
+    name: 'All SPH scenarios advance one finite hydrodynamic step at reduced resolution',
+    run: async () => {
+      for (const entry of SPH_SCENARIOS) {
+        const dimension = (['stable-cloud', 'jeans-collapse', 'rotating-cloud'] as SphScenario[]).includes(entry.key) ? 3 : 2;
+        const config = getDefaultSphConfig(entry.key, dimension);
+        config.particleCount = dimension === 3 ? 125 : 196;
+        config.computeWorkers = 1;
+        config.timeStep = Math.min(config.timeStep, 2e-4);
+        const engine = new SphEngine(config);
+        await engine.initialize();
+        const dt = await engine.step();
+        const diagnostics = engine.getDiagnostics();
+        assert(dt > 0 && Number.isFinite(dt), `${entry.key}: invalid timestep ${dt}`);
+        assert(Number.isFinite(diagnostics.totalMass) && diagnostics.totalMass > 0, `${entry.key}: invalid total mass`);
+        assert(Number.isFinite(diagnostics.totalEnergy), `${entry.key}: invalid total energy`);
+        assert(Number.isFinite(diagnostics.maximumDensity) && diagnostics.maximumDensity > 0, `${entry.key}: invalid maximum density`);
+        engine.dispose();
+      }
+    },
+  },
+  {
+    name: 'Tait liquid equation of state produces finite positive pressure',
+    run: async () => {
+      const config = getDefaultSphConfig('dam-break', 2);
+      config.particleCount = 196;
+      const engine = new SphEngine(config);
+      await engine.initialize();
+      const frame = engine.getFrame();
+      assert(frame.metadata.availableChannels.includes('pressure'), 'liquid pressure channel should be available');
+      assert(Array.from(frame.pressure).every((value) => Number.isFinite(value) && value >= 0), 'Tait pressure must be non-negative and finite');
+      assert(Math.max(...frame.pressure) > 0, 'compressed liquid particles should carry positive pressure');
+      await engine.step();
+      assert(Number.isFinite(engine.getDiagnostics().totalEnergy), 'liquid diagnostics should remain finite after a step');
+      engine.dispose();
+    },
+  },
+  {
+    name: 'Compact-remnant explorer is explicit, finite and non-monotonic in the islands mode',
+    run: () => {
+      const eighteen = estimateCompactRemnant(18, 1, 'illustrative-islands');
+      const twenty = estimateCompactRemnant(20, 1, 'illustrative-islands');
+      assert(eighteen.kind === 'black-hole', '18 Msun illustrative point should form a black hole');
+      assert(twenty.kind === 'neutron-star', '20 Msun illustrative point should return to a neutron-star island');
+      assert(eighteen.remnantMassSolar > twenty.remnantMassSolar, 'non-monotonic illustrative outcome should be visible');
+      const energetic = estimateCompactRemnant(25, 2, 'rapid-fallback-toy');
+      const weak = estimateCompactRemnant(25, 0.4, 'rapid-fallback-toy');
+      assert(weak.fallbackFraction > energetic.fallbackFraction, 'weaker explosion should produce more fallback in the toy model');
+      assert(weak.warning.includes('教育用'), 'model warning must be explicit');
+    },
+  },
+  {
+    name: 'ALE HLLC flux is Galilean-consistent for a uniform state moving with the face',
+    run: () => {
+      const state = { rho: 1.7, velocity: 0.8, pressure: 2.2 };
+      const flux = hllAleFlux(state, state, 1.4, 0.8);
+      approximately(flux.mass, 0, 1e-12, 'co-moving mass flux');
+      approximately(flux.energy, 0.8 * state.pressure, 1e-12, 'co-moving energy flux');
+      approximately(flux.momentum, state.pressure, 1e-12, 'co-moving momentum flux');
+    },
+  },
+  {
+    name: 'Fixed and moving finite-volume meshes conserve periodic contact-test totals',
+    run: () => {
+      const widths: Record<string, number> = {};
+      for (const motion of ['fixed', 'moving'] as const) {
+        const config = getDefaultMeshConfig('advected-contact');
+        config.cellCount = 128;
+        config.meshMotion = motion;
+        config.endTime = 0.25;
+        const engine = new MovingMeshEngine(config);
+        engine.initialize();
+        while (engine.getDiagnostics().time < config.endTime - 1e-12) engine.step();
+        const diagnostics = engine.getDiagnostics();
+        assert(Math.abs(diagnostics.relativeMassError) < 2e-11, `${motion}: mass drift ${diagnostics.relativeMassError}`);
+        assert(Math.abs(diagnostics.relativeEnergyError) < 2e-10, `${motion}: energy drift ${diagnostics.relativeEnergyError}`);
+        assert(engine.getFrame().cellWidths.every((width) => width > 0), `${motion}: crossed mesh faces`);
+        const metric = diagnostics.scenarioMetrics.find((item) => item.label === '接触面の数値幅');
+        if (!metric) throw new Error(`${motion}: missing contact-width metric`);
+        widths[motion] = Number(metric.value);
+      }
+      assert((widths.moving ?? Infinity) <= (widths.fixed ?? 0), `moving contact width ${widths.moving} should not exceed fixed ${widths.fixed}`);
+    },
+  },
+  {
+    name: 'Resource panel can report low, high and blocked configurations',
+    run: () => {
+      const hardware: HardwareProfile = { logicalProcessors: 8, browserDeviceMemoryGiB: 8, jsHeapLimitBytes: 2 * 1024 ** 3, crossOriginIsolated: false, preciseMemoryMeasurementAvailable: false };
+      const runtime: RuntimeConfig = { requestedComputeWorkers: 1, systemMemoryGiB: 8, memorySource: 'manual', unsafeMemoryOverride: false };
+      const visualization = defaultVisualizationConfig();
+      const low = estimateResources(getDefaultMeshConfig('sod-shock'), runtime, hardware, visualization);
+      assert(low.risk === 'low', `small mesh should be low risk, got ${low.risk}`);
+      const highConfig = getDefaultNBodyConfig('plummer', 3);
+      highConfig.solver = 'direct'; highConfig.particleCount = 50000; highConfig.endTime = 20;
+      const high = estimateResources(highConfig, { ...runtime, requestedComputeWorkers: 4 }, hardware, visualization);
+      assert(high.risk === 'high', `large direct run should be high risk, got ${high.risk}`);
+      const blocked = estimateResources(highConfig, { ...runtime, systemMemoryGiB: 0.05 }, { ...hardware, jsHeapLimitBytes: null }, visualization);
+      assert(blocked.risk === 'blocked', `tiny RAM should block, got ${blocked.risk}`);
+      assert(high.estimatedRuntimeSeconds > low.estimatedRuntimeSeconds, 'runtime estimate should distinguish workloads');
+    },
+  },
+  {
+    name: 'Euler orbit drifts more than leapfrog under the same timestep',
+    run: async () => {
+      const errors: Record<string, number> = {};
+      for (const integrator of ['leapfrog-kdk', 'euler'] as const) {
+        const config = getDefaultNBodyConfig('two-body', 2);
+        config.integrator = integrator;
+        config.adaptiveTimeStep = false;
+        config.timeStep = 0.003;
+        const engine = new NBodyEngine(config);
+        await engine.initialize();
+        for (let i = 0; i < 1800; i += 1) await engine.step();
+        errors[integrator] = Math.abs(engine.getDiagnostics().relativeEnergyError);
+        engine.dispose();
+      }
+      assert((errors.euler ?? 0) > 5 * (errors['leapfrog-kdk'] ?? Infinity), `Euler ${errors.euler} should drift more than leapfrog ${errors['leapfrog-kdk']}`);
+    },
+  },
+  {
+    name: 'Every N-body scenario advances multiple finite steps at classroom resolution',
+    run: async () => {
+      for (const entry of N_BODY_SCENARIOS) {
+        const dimension = entry.key === 'planetesimal-ring' ? 2 : 3;
+        const config = getDefaultNBodyConfig(entry.key, dimension);
+        config.computeWorkers = 1;
+        if (entry.key === 'cosmology') {
+          config.cosmologyParticlesPerAxis = 8;
+          config.pmGridMode = 'auto';
+          config.pmGridPolicy = 'balanced';
+        } else {
+          config.particleCount = Math.min(config.particleCount, 96);
+          config.timeStep = Math.min(config.timeStep, 0.002);
+        }
+        const engine = new NBodyEngine(config);
+        await engine.initialize();
+        for (let step = 0; step < (entry.key === 'cosmology' ? 3 : 8); step += 1) {
+          const dt = await engine.step();
+          assert(Number.isFinite(dt) && dt > 0, `${entry.key}: invalid dt at step ${step}`);
+        }
+        const frame = engine.getFrame();
+        const diagnostics = engine.getDiagnostics();
+        assert(frame.count > 0, `${entry.key}: empty frame after stepping`);
+        assert(Array.from(frame.positions).every(Number.isFinite), `${entry.key}: non-finite stepped position`);
+        assert(Array.from(frame.velocities).every(Number.isFinite), `${entry.key}: non-finite stepped velocity`);
+        assert(Number.isFinite(diagnostics.totalMass) && diagnostics.totalMass > 0, `${entry.key}: invalid stepped mass`);
+        assert(Number.isFinite(diagnostics.relativeMassError), `${entry.key}: non-finite mass error`);
+        engine.dispose();
+      }
+    },
+  },
+  {
+    name: 'Every SPH scenario remains finite over a short multi-step stability sweep',
+    run: async () => {
+      for (const entry of SPH_SCENARIOS) {
+        const dimension = (['stable-cloud', 'jeans-collapse', 'rotating-cloud'] as SphScenario[]).includes(entry.key) ? 3 : 2;
+        const config = getDefaultSphConfig(entry.key, dimension);
+        config.particleCount = dimension === 3 ? 125 : 144;
+        config.computeWorkers = 1;
+        config.timeStep = Math.min(config.timeStep, 1.5e-4);
+        const engine = new SphEngine(config);
+        await engine.initialize();
+        for (let step = 0; step < 8; step += 1) {
+          const dt = await engine.step();
+          assert(Number.isFinite(dt) && dt > 0, `${entry.key}: invalid multi-step dt ${dt}`);
+        }
+        const frame = engine.getFrame();
+        const diagnostics = engine.getDiagnostics();
+        assert(Array.from(frame.positions).every(Number.isFinite), `${entry.key}: non-finite multi-step position`);
+        assert(Array.from(frame.velocities).every(Number.isFinite), `${entry.key}: non-finite multi-step velocity`);
+        assert(Array.from(frame.density).every((value) => Number.isFinite(value) && value > 0), `${entry.key}: invalid multi-step density`);
+        assert(Array.from(frame.pressure).every((value) => Number.isFinite(value) && value >= 0), `${entry.key}: invalid multi-step pressure`);
+        assert(Number.isFinite(diagnostics.totalEnergy), `${entry.key}: non-finite multi-step energy`);
+        assert(Math.abs(diagnostics.relativeMassError) < 1e-10, `${entry.key}: mass drift ${diagnostics.relativeMassError}`);
+        engine.dispose();
+      }
+    },
+  },
+  {
+    name: 'Every moving-mesh scenario advances conservatively with positive cells',
+    run: () => {
+      for (const entry of MESH_SCENARIOS) {
+        for (const motion of ['fixed', 'moving'] as const) {
+          const config = getDefaultMeshConfig(entry.key);
+          config.cellCount = 64;
+          config.meshMotion = motion;
+          config.endTime = Math.min(config.endTime, 0.025);
+          const engine = new MovingMeshEngine(config);
+          engine.initialize();
+          for (let step = 0; step < 12 && engine.getDiagnostics().time < config.endTime; step += 1) {
+            const dt = engine.step();
+            assert(Number.isFinite(dt) && dt > 0, `${entry.key}/${motion}: invalid dt`);
+          }
+          const frame = engine.getFrame();
+          const diagnostics = engine.getDiagnostics();
+          assert(Array.from(frame.density).every((value) => Number.isFinite(value) && value > 0), `${entry.key}/${motion}: invalid density`);
+          assert(Array.from(frame.pressure).every((value) => Number.isFinite(value) && value > 0), `${entry.key}/${motion}: invalid pressure`);
+          assert(Array.from(frame.cellWidths).every((value) => Number.isFinite(value) && value > 0), `${entry.key}/${motion}: invalid cell width`);
+          assert(Math.abs(diagnostics.relativeMassError) < 1e-10, `${entry.key}/${motion}: mass drift ${diagnostics.relativeMassError}`);
+          assert(Number.isFinite(diagnostics.totalEnergy), `${entry.key}/${motion}: non-finite energy`);
+        }
+      }
+    },
+  },
+  {
+    name: 'Every guided-lab variant sanitizes and yields a finite resource estimate',
+    run: () => {
+      const hardware: HardwareProfile = { logicalProcessors: 8, browserDeviceMemoryGiB: 16, jsHeapLimitBytes: 4 * 1024 ** 3, crossOriginIsolated: false, preciseMemoryMeasurementAvailable: false };
+      const runtime: RuntimeConfig = { requestedComputeWorkers: 2, systemMemoryGiB: 16, memorySource: 'manual', unsafeMemoryOverride: false };
+      for (const lab of GUIDED_LABS) {
+        const base = sanitizeConfig(lab.createConfig());
+        const configurations = [base, ...lab.variants.map((variant) => sanitizeConfig(variant.apply(base)))];
+        for (const config of configurations) {
+          const estimate = estimateResources(config, runtime, hardware, defaultVisualizationConfig());
+          assert(Number.isFinite(estimate.peakBytes) && estimate.peakBytes > 0, `${lab.id}: invalid peak estimate`);
+          assert(Number.isFinite(estimate.predictedStepMilliseconds) && estimate.predictedStepMilliseconds >= 0, `${lab.id}: invalid step estimate`);
+          assert(Number.isFinite(estimate.estimatedRuntimeSeconds) && estimate.estimatedRuntimeSeconds >= 0, `${lab.id}: invalid runtime estimate`);
+          assert(['low', 'moderate', 'high', 'blocked'].includes(estimate.risk), `${lab.id}: invalid risk ${estimate.risk}`);
+        }
+      }
+    },
+  },
+  {
+    name: 'Every guided-lab base and variant initializes and advances at smoke-test resolution',
+    run: async () => {
+      const reduced = (input: SimulationConfig): SimulationConfig => {
+        const config = sanitizeConfig(structuredClone(input));
+        config.computeWorkers = 1;
+        config.stepsPerFrame = 1;
+        if (config.engine === 'nbody') {
+          if (config.scenario === 'cosmology') {
+            config.cosmologyParticlesPerAxis = 8;
+            config.pmGridMode = 'auto';
+            config.pmGridPolicy = 'balanced';
+          } else {
+            config.particleCount = Math.min(config.particleCount, 64);
+            config.timeStep = Math.min(config.timeStep, 0.0015);
+          }
+        } else if (config.engine === 'sph') {
+          config.particleCount = config.dimension === 3 ? 125 : 144;
+          config.timeStep = Math.min(config.timeStep, 1.5e-4);
+        } else {
+          config.cellCount = 64;
+          config.particleCount = 64;
+          config.timeStep = Math.min(config.timeStep, 5e-4);
+        }
+        return sanitizeConfig(config);
+      };
+
+      for (const lab of GUIDED_LABS) {
+        const source = lab.createConfig();
+        const configurations = [source, ...lab.variants.map((variant) => variant.apply(source))];
+        for (let index = 0; index < configurations.length; index += 1) {
+          const config = reduced(configurations[index]!);
+          const label = index === 0 ? 'base' : lab.variants[index - 1]?.id ?? `variant-${index}`;
+          if (config.engine === 'nbody') {
+            const engine = new NBodyEngine(config);
+            await engine.initialize();
+            const dt = await engine.step();
+            assert(Number.isFinite(dt) && dt > 0, `${lab.id}/${label}: N-body did not advance`);
+            const frame = engine.getFrame();
+            assert(Array.from(frame.positions).every(Number.isFinite), `${lab.id}/${label}: non-finite N-body frame`);
+            engine.dispose();
+          } else if (config.engine === 'sph') {
+            const engine = new SphEngine(config);
+            await engine.initialize();
+            const dt = await engine.step();
+            assert(Number.isFinite(dt) && dt > 0, `${lab.id}/${label}: SPH did not advance`);
+            const frame = engine.getFrame();
+            assert(Array.from(frame.density).every((value) => Number.isFinite(value) && value > 0), `${lab.id}/${label}: invalid SPH density`);
+            engine.dispose();
+          } else {
+            const engine = new MovingMeshEngine(config);
+            engine.initialize();
+            const dt = engine.step();
+            assert(Number.isFinite(dt) && dt > 0, `${lab.id}/${label}: ALE did not advance`);
+            const frame = engine.getFrame();
+            assert(Array.from(frame.cellWidths).every((value) => Number.isFinite(value) && value > 0), `${lab.id}/${label}: invalid ALE cell width`);
+          }
+        }
+      }
+    },
+  },
+  {
+    name: 'Coordinator Worker protocol initializes and steps N-body, SPH and ALE engines',
+    run: async () => {
+      type WorkerScopeMock = {
+        onmessage: ((event: { data: WorkerRequest }) => void) | null;
+        postMessage: (message: WorkerResponse, transfer?: unknown[]) => void;
+      };
+      const globalRecord = globalThis as unknown as Record<string, unknown>;
+      const previousSelf = globalRecord.self;
+      let pendingResolve: ((message: WorkerResponse) => void) | null = null;
+      const scope: WorkerScopeMock = {
+        onmessage: null,
+        postMessage: (message) => {
+          const resolve = pendingResolve;
+          pendingResolve = null;
+          resolve?.(message);
+        },
+      };
+      globalRecord.self = scope;
+      await import('../src/workers/simulation.worker.js');
+      assert(typeof scope.onmessage === 'function', 'coordinator Worker did not install onmessage');
+
+      const send = (request: WorkerRequest): Promise<WorkerResponse> => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pendingResolve = null;
+          reject(new Error(`Worker protocol timeout for ${request.type}`));
+        }, 10000);
+        pendingResolve = (message) => {
+          clearTimeout(timer);
+          resolve(message);
+        };
+        scope.onmessage?.({ data: request });
+      });
+      const runtime: RuntimeConfig = { requestedComputeWorkers: 1, systemMemoryGiB: 8, memorySource: 'manual', unsafeMemoryOverride: false };
+      const configs = [
+        (() => { const config = getDefaultNBodyConfig('plummer', 3); config.particleCount = 64; return config; })(),
+        (() => { const config = getDefaultSphConfig('sod-shock', 2); config.particleCount = 100; return config; })(),
+        (() => { const config = getDefaultMeshConfig('advected-contact'); config.cellCount = 64; return config; })(),
+      ];
+      for (const config of configs) {
+        const initialized = await send({ type: 'init', config, runtime });
+        assert(initialized.type === 'frame', `${config.engine}: init returned an error`);
+        if (initialized.type !== 'frame') continue;
+        assert(initialized.diagnostics.engine === config.engine, `${config.engine}: wrong engine in diagnostics`);
+        assert(initialized.frame.count > 0, `${config.engine}: empty Worker frame`);
+        const stepped = await send({ type: 'step', steps: 2 });
+        assert(stepped.type === 'frame', `${config.engine}: step returned an error`);
+        if (stepped.type === 'frame') {
+          assert(stepped.diagnostics.step > initialized.diagnostics.step, `${config.engine}: Worker step did not advance`);
+          assert(Array.from(stepped.frame.positions).every(Number.isFinite), `${config.engine}: non-finite Worker frame`);
+        }
+      }
+      scope.onmessage?.({ data: { type: 'dispose' } });
+      globalRecord.self = previousSelf;
+    },
+  },
+  {
+    name: 'Guided laboratory catalogue is complete and contains answerable prompts',
+    run: () => {
+      assert(GUIDED_LABS.length >= 15, `expected at least 15 guided labs, got ${GUIDED_LABS.length}`);
+      assert(new Set(GUIDED_LABS.map((lab) => lab.id)).size === GUIDED_LABS.length, 'lab IDs must be unique');
+      for (const lab of GUIDED_LABS) {
+        assert(lab.objective.length > 20, `${lab.id}: objective is too short`);
+        assert(lab.procedure.length >= 2, `${lab.id}: procedure is incomplete`);
+        assert(lab.questions.length >= 1, `${lab.id}: no practice question`);
+        assert(lab.questions.every((question) => question.hint.length > 0 && question.answer.length > 0), `${lab.id}: missing hint or answer`);
+        const config = sanitizeConfig(lab.createConfig());
+        assert(config.engine === lab.createConfig().engine, `${lab.id}: lab config changes engine during sanitization`);
+      }
+      const visualization = sanitizeVisualizationConfig({ displayMode: 'density', densityResolution: 190, colorChannel: 'divergence' });
+      assert(visualization.densityResolution === 192, 'density grid should sanitize to a multiple of 16');
+    },
+  },
+
 ];
 
 let failures = 0;

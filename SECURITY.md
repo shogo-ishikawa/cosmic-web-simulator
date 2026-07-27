@@ -2,22 +2,31 @@
 
 ## Supported version
 
-Security fixes are applied to the latest public beta release.
+Security and correctness fixes are applied to the latest stable release and the current `main` branch. At the v1.0.0 release, the supported stable line is `1.x`.
 
 ## Data and privacy model
 
-Cosmic Web Simulator is a static browser application. It has no analytics, account system, database, or application server. Simulations execute on the visitor's device. Configuration, CSV, and PNG exports are initiated locally by the user.
+Cosmic Web Simulator is a static browser application. It has no analytics, account system, database, application server, or telemetry endpoint in the distributed source. Simulations execute on the visitor's device.
 
-Share URLs place the simulation configuration in the URL fragment. Fragments are normally not sent to the hosting server, but users should still avoid embedding confidential information in free-form future fields.
+Configuration JSON, diagnostic CSV, Markdown records, and PNG exports are initiated locally by the user. Share URLs place configuration in the URL fragment. URL fragments are normally not sent to the hosting server, but users should not place confidential information in future free-form fields.
+
+The application does not require `SharedArrayBuffer` or cross-origin isolation. It uses ordinary Web Workers and transferable/copyable typed arrays for broad static-host compatibility.
+
+## Resource safety
+
+The preflight estimator can block configurations predicted to exceed a safety threshold. This is a safeguard, not an operating-system quota. A browser, extension, corrupted import file, or modified build can still allocate unexpectedly. Do not use the application to process untrusted large files.
+
+Imported JSON is sanitized to documented ranges before allocation. Reports of sanitizer bypass, unbounded allocation, Worker denial of service, cross-site scripting, unsafe URL parsing, or unintended network access are security-relevant.
 
 ## Reporting
 
-Please report a vulnerability privately to the repository maintainer rather than opening a public issue. Include:
+Report a vulnerability privately to the repository maintainer rather than opening a public issue. Include:
 
 - affected version or commit;
 - browser and operating system;
 - reproduction steps;
 - expected and observed behavior;
-- impact assessment.
+- impact assessment;
+- whether the issue affects the official GitHub Pages build or a modified deployment.
 
-Do not include exploit payloads or sensitive system information in a public issue.
+Do not include exploit payloads, access tokens, personal data, or sensitive system information in a public issue.

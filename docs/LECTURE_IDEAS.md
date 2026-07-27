@@ -1,116 +1,197 @@
-# 計算科学基礎での演習案
+# 「計算科学基礎」での講義・演習設計例
 
-Cosmic Web Simulatorは、粒子が動く様子を見るだけでなく、設定・計算資源・数値解法・物理量・保存量を関連づけるための教材として使う。
+Cosmic Web Simulator v1.0.0は、Python文法を先に網羅する教材ではなく、**現象を見る→数値モデルを疑う→parameterを制御する→診断量で検証する→限界を書く**という計算科学の流れを体験する教材として設計しています。
 
-## 1. `n³`と計算資源
+アプリ内にはguided labがあり、学生用worksheetは [LAB_WORKSHEETS.md](LAB_WORKSHEETS.md)、教員用解答は [ANSWER_KEY.md](ANSWER_KEY.md) にまとめられます。
 
-宇宙論モードで `n=8,16,32,64` を選び、総粒子数、PM cell数、開始前の推定peak RAM、1 batchの計算時間を記録する。
+## 1. 100分授業の基本形
 
-問い：1軸を2倍にすると粒子数とmesh数は何倍になるか。なぜ3Dでは「少し解像度を上げる」だけでも急激に重くなるか。
+```text
+0–10分    今日の現象と問い
+10–25分   最小限の数値手法
+25–35分   教員demoと物理量の読み方
+35–65分   個人またはpair実験
+65–80分   parameterを1つ変えた比較
+80–92分   小groupで結果共有
+92–100分  exit ticket／設定JSON提出
+```
 
-## 2. 粒子数とPM meshを分ける
+初学者にはAdvanced欄を閉じ、guided labの推奨設定から開始させます。得意な学生には解像度、time step、solver、resource costを追加課題にします。
 
-同じ `n³` particle loadでmeshを変更する。自動設定 `Nmesh=n` と、手動で粗い／細かいmeshを比較する。
+## 2. 14回講義への組み込み例
 
-問い：meshを細かくすると何が改善し、何は改善しないか。粒子Nyquist scale、force resolution、memory、FFT costを区別できるか。
+第1回は50分、その他は100分を想定します。
 
-## 3. 宇宙論的構造形成
+| 回 | 主題 | 使用する実験 | 到達目標 |
+|---:|---|---|---|
+| 1 | ガイダンス | 二体軌道demo | simulationは現実そのものではなくmodelである |
+| 2 | 変数・時間発展 | 二体軌道 | state、step、time seriesを理解する |
+| 3 | 誤差と積分法 | Euler vs leapfrog | 見た目と保存量を区別する |
+| 4 | 計算量 | Direct vs Barnes–Hut | `N²`と`N log N`、Worker、実測時間 |
+| 5 | 自己重力系 | cold collapse | virial ratio、投影密度、violent relaxation |
+| 6 | 衝突と非衝突 | 銀河衝突／微惑星 | collisionlessとphysical mergerの違い |
+| 7 | 周期mesh | cosmological PM | CIC、FFT、periodic boundary |
+| 8 | 宇宙の構造形成 | cosmic growth | void、filament、node、density contrast |
+| 9 | controlled comparison | CDM vs WDM | seedと制御変数、分解能限界 |
+| 10 | 粒子流体 | SPH shock tube | kernel、neighbor、artificial viscosity |
+| 11 | 不安定性・混合 | KH／RT／cloud crushing | 数値手法で混合が変わること |
+| 12 | 天体ガス | cloud／disk／SNR | free-fall、orbit、shock radius |
+| 13 | finite-volumeとALE | moving contact | cell、Riemann flux、mesh motion |
+| 14 | 発表 | method comparison | 設定・図・診断・限界を説明する |
 
-Planck 2018、`32³`、同じseedで `z=49`、中間時刻、`z=0`のPNGと診断CSVを保存する。
+## 3. 単発で使いやすいguided lab
 
-観察量：
+### 25分：数値積分法と二体軌道
 
-- `RMS(delta)`
-- maximum `rho/rhobar`
-- density color bar
-- filament、node、voidの形成
+- 同じinitial conditionでEulerとleapfrog
+- trajectoryだけでなく`Delta E/|E0|`
+- `dt`を半分にする
 
-問い：各点は1暗黒物質粒子そのものか。密度色はparticle massか、phase-space densityか、PM configuration-space densityか。
+核心質問：**円に見えることと正しいことは同じか。**
 
-## 4. CDMとWDM
+### 30分：Direct法とBarnes–Hut法
 
-同じseed、box、粒子数、meshでPlanck CDMとWDM presetを比較する。
+- Nを変える
+- opening angleを変える
+- preflightとmeasured batchを記録
 
-問い：大スケールの位相を揃えたまま小スケールpowerを抑えると、初期場と後期構造はどう変わるか。このtoy implementationで定量的なWDM制限を論じてよいか。
+核心質問：**理論計算量、固定overhead、memory copyをどう分けるか。**
 
-## 5. 周期境界
+### 35分：cosmic web形成
 
-box端付近の粒子を追い、反対側へwrapすることを確認する。
+- `z=49`と`z=0`
+- particle、projected density、hybrid
+- `RMS(delta)`とmaximum density
 
-問い：画面に隣接boxを26個描かなくても周期境界を実装できるのはなぜか。力計算の周期性と表示の複製は別問題だと説明できるか。
+核心質問：**点の色はparticle massか、configuration-space densityか。**
 
-## 6. 色・カラーバー・成分凡例
+### 40分：CDMとWDM
 
-宇宙論で速度、質量、密度を切り替える。銀河衝突で成分ラベルを選ぶ。微惑星リングで質量を選ぶ。
+- 同じseedと位相
+- nとmesh policyを固定
+- 小scale差とresolutionを考察
 
-問い：
+核心質問：**差が見えないことは差がない証拠か。**
 
-- equal-mass cosmologyで質量色が一様なのはなぜか。
-- galaxy A/Bの成分色は化学speciesか。
-- 3–97 percentile clipにはどのような利点と注意点があるか。
-- 点の大きさと質量を独立にした理由は何か。
+### 30分：Jeans collapse
 
-## 7. 銀河の近点通過
+- stable cloudとcollapse cloud
+- radial velocity、divergence、R50、`t/t_ff`
+- density projection
 
-銀河衝突を実行し、中心核間距離、最小距離、接近／離反状態、円盤の潮汐変形を記録する。
+核心質問：**zoomではなく、どの診断量で収縮を示すか。**
 
-問い：collisionlessな銀河衝突で、粒子同士が互いにすり抜けるのはなぜか。「中心が接触した瞬間」で自動停止しない理由は何か。live haloやgasがないことは軌道減衰へどう影響しうるか。
+### 30分：超新星残骸
 
-## 8. 微惑星リングと完全非弾性合体
+- progenitor/remnant prescriptionを選ぶ
+- ejecta energyまたはambient densityを変える
+- shock radiusとtemperatureを追う
 
-同じseedで合体半径や周回数を変え、最終粒子数、最大粒子質量、相対エネルギー変化を比較する。
+核心質問：**中心天体の種類はSPHが計算したのか、処方が与えたのか。**
 
-問い：合体で質量と運動量は保存されるが、運動エネルギーが保存されないのはなぜか。終了条件を「全粒子が合体するまで」にしない利点は何か。
+### 25分：dam break
 
-## 9. DirectとBarnes–Hut
+- Tait liquidとideal gasの違い
+- front position、maximum height、density fluctuation
+- free surfaceとwall
 
-同じPlummer星団を用い、粒子数を128, 256, 512, 1024, 2048と変える。開始前の推定peak RAM、推定work/step、実測batch時間、相対エネルギー誤差を記録する。
+核心質問：**「SPHだから水も同じ式で解ける」わけではないのはなぜか。**
 
-問い：理論計算量とbrowser上の実測が一致しない範囲があるのはなぜか。Worker起動、tree構築、memory copyの固定costを考えられるか。
+### 30分：fixed meshとmoving mesh
 
-## 10. 時間刻みと保存量
+- advected contactを同じcell数で比較
+- contact width、mass error、cell width
+- fixed／moving variant
 
-二体円軌道で `dt`を変え、軌道、`Delta E/|E0|`、`|P|`、`|L|`を比較する。
+核心質問：**同じEuler方程式でも離散化で数値拡散が変わるのはなぜか。**
 
-問い：アニメーションが円軌道に見えるだけで精度を判断できないのはなぜか。
+## 4. 学生数別の運用
 
-## 11. 2D Newtonと真の2D Poisson
+### 10名程度
 
-同じ平面初期条件を、平面拘束3D Newtonと真の2D logarithmic Poissonで比較する。
+- 1–2名ずつ異なるvariantを担当
+- 全員が口頭で1分説明
+- Advanced設定を一部開放
+- 最終回は個別またはpair発表
 
-問い：2D表示と2D物理法則は同じ意味か。forceの距離依存性が違うと外側粒子の運動はどう変わるか。
+### 20名程度
 
-## 12. SPH kernelと近傍数
+- 2名pairを基本
+- 同じlabでparameterを分担
+- 10組の結果を共有表に集約
+- 教員は保存量・単位・color barを巡回確認
 
-Sod shock tubeでsmoothing lengthを変え、平均近傍粒子数、shock幅、振動、計算時間を比較する。
+### 30名程度
 
-問い：smoothing lengthを大きくすることは単純に「精度を上げる」ことか。空間分解能とnoise低減のtrade-offを説明できるか。
+- 3名group
+- 役割を「操作」「記録」「説明」に分けて途中交代
+- 3–4種類のlabへ分散
+- 代表groupだけ口頭、全員Markdown report提出
 
-## 13. 人工粘性
+### 40名以上
 
-Sodまたはblast waveで人工粘性係数を変える。
+- guided lab URLまたは設定JSONを事前配布
+- 端末性能差を考慮してlow／standard設定を用意
+- groupごとに異なるseedではなく、比較課題では同じseedを使用
+- Google FormにPNG、CSVの要約値、考察を提出
+- 教員demo用に高解像度結果を用意し、学生端末では軽量設定を使う
 
-問い：人工粘性が小さすぎる場合と大きすぎる場合に何が起きるか。物理粘性との違いは何か。
+## 5. 評価rubric例（100点）
 
-## 14. Kelvin–Helmholtz不安定性
+| 観点 | 点 |
+|---|---:|
+| 目的と仮説が明確 | 15 |
+| 制御変数を保った比較 | 15 |
+| 設定・seed・versionを記録 | 10 |
+| color bar／legend／単位を含む図 | 10 |
+| 保存量またはscenario診断を使用 | 15 |
+| 結果を自分の言葉で説明 | 15 |
+| 数値誤差・未実装物理を指摘 | 15 |
+| 再現可能な提出 | 5 |
 
-seed、粒子数、smoothing length、Worker数を変え、渦の成長と計算時間を比較する。
+初学者には結果の派手さではなく、**比較設計と解釈の誠実さ**を重く評価します。
 
-問い：物理的不安定性と粒子配置由来のnoiseをどう区別するか。古典的density–entropy SPHで接触不連続が難しい理由は何か。
+## 6. 提出物の標準
 
-## 15. 2D SPHと3D SPH
+- experiment record Markdown
+- configuration JSON
+- diagnostic CSV
+- initial／comparison／final PNG
+- figure caption
+- 300–600字の考察
+- 使ったversionまたはrelease tag
 
-同じ名称の初期条件を2Dと3Dで実行する。
+figure captionには最低限、scenario、solver、N、mesh、time/redshift、color quantity、seedを含めます。
 
-問い：2Dの「密度」は何か。kernel規格化、近傍数、同等の線形分解能に必要な粒子数はどう変わるか。
+## 7. AI利用を認める場合
 
-## 提出形式の例
+AIへ質問すること自体ではなく、次を評価対象にします。
 
-- 設定JSON
-- 診断CSV
-- 初期・中間・最終PNG
-- 資源preflightのスクリーンショット
-- カラーバーまたは成分凡例を含む図
-- 300–500字の考察
+- AIが提案したparameterの物理的意味を説明できる
+- 生成された説明をdiagnosticsで検証した
+- アプリのscientific scopeと矛盾しない
+- AIの回答をそのまま貼らず、自分の観察と区別した
+- 設定変更を一度に1個へ戻せる
 
-共有URLを使えば、教員が同じseed・物理設定・Worker希望数を再現できる。搭載RAMの手入力値は端末固有なので共有されない。
+課題例：
+
+> AIに「最も派手な構造が出る設定」を作らせ、その設定が数値的・物理的に妥当かをresource preflight、保存量、resolution test、scientific scopeから批判せよ。
+
+## 8. よくある誤解への対応
+
+- **粒子が多いほど必ず正しい**：time step、mesh、softening、neighbor数も必要
+- **滑らかな画像ほど高精度**：過度なsmoothingの可能性
+- **密度色は粒子質量**：宇宙論ではPM configuration-space density
+- **銀河が重なれば星が衝突**：collisionless macro-particle
+- **超新星でBHができた**：remnant prescriptionとSNR hydroは別
+- **moving meshは常にSPHより正しい**：問題、次数、resolution、diagnosticによる
+- **LOWならすぐ終わる**：Memory LOWでもRuntime HIGHがあり得る
+
+## 9. 発展課題
+
+- convergence tableを作る
+- analytic solutionまたはscaling lawと比較する
+- 同じ問題をN-body、SPH、ALEのどこまで共通化できるか論じる
+- method-specific errorを分類する
+- browser implementationとHPC production codeの違いを調べる
+- 新しいguided labを設計し、目的・診断量・limitation・answer keyを作る

@@ -1,5 +1,5 @@
 import { vectorMagnitude } from './math.js';
-import type { EngineRuntimeInfo } from './types.js';
+import type { EngineRuntimeInfo, SphEquationOfState } from './types.js';
 import { computeBarnesHutGravity, type BarnesHutOptions } from '../nbody/barnesHut.js';
 import {
   computeDirectGravity,
@@ -22,6 +22,7 @@ export interface SphHydrodynamicsResult {
   soundSpeed: Float64Array;
   acceleration: Float64Array;
   internalEnergyRate: Float64Array;
+  divergence: Float64Array;
   neighborCounts: Uint16Array;
   maximumAcceleration: number;
   maximumMachNumber: number;
@@ -36,6 +37,10 @@ export interface SphHydrodynamicsInput {
   internalEnergy: Float64Array;
   count: number;
   gamma: number;
+  equationOfState: SphEquationOfState;
+  liquidRestDensity: number;
+  liquidSoundSpeed: number;
+  liquidGamma: number;
   minimumInternalEnergy: number;
   cfl: number;
   options: SphKernelOptions;
@@ -82,8 +87,21 @@ export function prepareSphThermodynamics(
     const rho = Math.max(density[i] ?? 0, 1e-10);
     const u = Math.max(input.internalEnergy[i] ?? 0, input.minimumInternalEnergy);
     input.internalEnergy[i] = u;
-    const p = (input.gamma - 1) * rho * u;
-    const cs = Math.sqrt(Math.max((input.gamma * p) / rho, 1e-12));
+    let p: number;
+    let cs: number;
+    if (input.equationOfState === 'tait-liquid') {
+      const rho0 = Math.max(input.liquidRestDensity, 1e-12);
+      const gammaLiquid = Math.max(input.liquidGamma, 1.01);
+      const c0 = Math.max(input.liquidSoundSpeed, 1e-6);
+      const ratio = Math.max(rho / rho0, 1e-6);
+      // Weakly-compressible Tait EOS. Negative tensile pressure is clipped for
+      // this educational free-surface model to avoid an unphysical tensile instability.
+      p = Math.max(0, (rho0 * c0 * c0 / gammaLiquid) * (ratio ** gammaLiquid - 1));
+      cs = c0 * ratio ** ((gammaLiquid - 1) / 2);
+    } else {
+      p = (input.gamma - 1) * rho * u;
+      cs = Math.sqrt(Math.max((input.gamma * p) / rho, 1e-12));
+    }
     pressure[i] = p;
     soundSpeed[i] = cs;
     const offset = 3 * i;
@@ -112,6 +130,7 @@ export function finalizeSphHydrodynamics(
   neighborCounts: Uint16Array,
   acceleration: Float64Array,
   internalEnergyRate: Float64Array,
+  divergence: Float64Array,
   maximumHydroSignalSpeed: number,
 ): SphHydrodynamicsResult {
   const thermodynamics = prepareSphThermodynamics(input, density, neighborCounts);
@@ -142,6 +161,7 @@ export function finalizeSphHydrodynamics(
     soundSpeed: thermodynamics.soundSpeed,
     acceleration,
     internalEnergyRate,
+    divergence,
     neighborCounts,
     maximumAcceleration,
     maximumMachNumber: thermodynamics.maximumMachNumber,
@@ -216,6 +236,7 @@ export class SerialComputeBackend implements ComputeBackend {
       soundSpeed: thermodynamics.soundSpeed,
       acceleration: hydroResult.acceleration,
       internalEnergyRate: hydroResult.internalEnergyRate,
+      divergence: hydroResult.divergence,
       neighborCounts: densityResult.neighborCounts,
       maximumAcceleration,
       maximumMachNumber: thermodynamics.maximumMachNumber,

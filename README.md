@@ -1,204 +1,211 @@
-# Cosmic Web Simulator
+# Cosmic Web Simulator v1.0.0
 
-**Cosmic Web Simulator** is a browser-local laboratory for learning computational astrophysics through interactive **2D/3D gravity N-body**, **periodic FFT Particle–Mesh**, and **SPH hydrodynamics** calculations.
+**Cosmic Web Simulator** は、大学の計算科学・数値宇宙物理教育向けに設計した、ブラウザ内完結型の数値実験アプリです。重力N-body、周期Particle–Mesh、SPH、1次元ALE moving meshを、可視化・診断量・guided lab・設問・模範解答と一体化しています。
 
-> Current release: **v0.3.0 Public Beta**
-> Target use: university courses, demonstrations, algorithm comparison, and preparation for larger production simulations
-> License: MIT
+> **対象:** プログラミング初学者を含む大学学部生
+> **用途:** 講義内演習、反転学習、数値手法比較、3次元production simulationへの導入
+> **計算場所:** 閲覧者のブラウザ。GitHub Pagesは静的ファイルのみ配信
+> **位置づけ:** 教育用。研究用production codeではありません
+> **License:** MIT
 
-![Cosmological structure growth at z = 0](docs/preview-v0.3-cosmology-z0.png)
+![Cosmic Web Simulator v1.0の統合画面](docs/preview-v1.0-ui.png)
 
-## What v0.3.0 fixes
+代表的な実計算例:
 
-Version 0.3.0 corrects two scientifically important initial-condition problems and removes ambiguous visualization semantics.
+| 宇宙論PM | 超新星残骸SPH | fixed / moving ALE |
+|---|---|---|
+| [構造形成の実ブラウザ計算](docs/preview-v1.0-cosmology-actual.png) | [残骸膨張の実ブラウザ計算](docs/preview-v1.0-supernova-actual.png) | [接触不連続の比較](docs/preview-v1.0-ale-contact-actual.png) |
 
-- Cosmological particles are now initialized on an explicit `n³` Lagrangian lattice.
-- Automatic PM mesh selection uses `Nmesh = n` by default, with power-of-two FFT meshes.
-- Cosmological total mass is normalized to the mean matter density of the selected background instead of an arbitrary unit total mass.
-- A seeded Gaussian random field is filtered by a smooth matter-transfer shape, optionally WDM-suppressed, normalized discretely to the selected `σ8`, and converted to first-order Lagrangian/Zel'dovich displacements.
-- The default Planck-2018 `32³` run grows from small fluctuations at `z = 49` to visibly nonlinear structure by `z = 0`.
-- The galaxy-encounter preset now starts on a close, mildly bound near-parabolic passage rather than a high-angular-momentum fly-by that never overlaps.
-- The planetesimal-ring preset has an explicit reference-orbit stopping condition and a practical default runtime.
-- Every plotted point is identified as an individual simulation particle. The renderer does not bin several particles into a phase-space point.
-- Continuous quantities use an on-canvas color bar. Categorical components use a legend. The former arbitrary “particle species” coloring has been replaced by scenario-specific component labels.
-- Physical quantity definitions, color interpretation, periodic wrapping, scenario progress, and stopping conditions are displayed in the application.
+## v1.0の構成
 
-![Cosmological initial conditions at z = 49](docs/preview-v0.3-cosmology-initial.png)
+### 1. 重力N-body / Particle–Mesh
 
-## Numerical engines
+- 2次元・3次元のNewton重力
+- 平面拘束した3D Newton重力と、教材用の真の2D Poisson対数ポテンシャル
+- Direct summation
+- Barnes–Hut quadtree / octree
+- 周期CIC + radix-2 FFT Particle–Mesh
+- Leapfrog KDKとForward Eulerの比較
+- 固定dtとglobal adaptive dt
+- collisionless / collisionalの区別
+- 完全非弾性合体の教育用接触モデル
+- open / periodic / reflecting boundary
 
-### Gravity N-body
+公開プリセット:
 
-- 2D or 3D particle state stored in `Float64Array`.
-- 3D Newtonian gravity, either fully 3D or constrained to a plane.
-- True 2D Poisson gravity with logarithmic point potential and `1/r` force.
-- Direct summation, approximately `O(N²)`.
-- Barnes–Hut quadtree/octree, approximately `O(N log N)`, for open boundaries.
-- Periodic Particle–Mesh using CIC + radix-2 FFT.
-- Kick–Drift–Kick leapfrog integration.
-- Fixed or global acceleration-based adaptive timestep.
-- Open, periodic, and reflecting boundaries where supported.
-- Collisionless and educational collisional regimes.
-- Optional finite-radius perfect mergers.
+1. 二体Kepler軌道
+2. 重力スイングバイ
+3. 三体8の字軌道
+4. Cold collapse
+5. Plummer星団
+6. 回転円盤銀河
+7. 銀河衝突
+8. 微惑星リングと衝突合体
+9. 宇宙論的周期box
 
-Initial-condition presets:
+### 2. 宇宙論モード
 
-- two-body circular orbit
-- figure-eight three-body orbit
-- Plummer cluster
-- rotating disk galaxy
-- close galaxy encounter
-- planetesimal ring with mergers
-- periodic cosmological box
+- 常に3次元計算
+- 任意の整数 `n` に対する `n³` 粒子。公開UIでは `8 ≤ n ≤ 96`
+- PM meshはradix-2 FFTに合わせてSpeed / Balanced / Resolutionから自動選択
+- Planck 2018、WMAP 7、Open toy、Closed toy、Planck + WDM 2 keV
+- seeded Gaussian random field
+- smooth matter-transfer approximation
+- discrete `σ8` normalization
+- 1LPT / Zel'dovich displacement
+- comoving periodic PM evolution
+- 基本周期box 1個だけを表示し、粒子は境界でwrap
+- 粒子表示、投影密度、hybrid表示、peculiar velocity、`ρ/ρ̄`
 
-### SPH hydrodynamics
+宇宙論粒子は暗黒物質素粒子ではなく、連続的なphase-space distributionを離散化したequal-mass macro-particleです。画面上の点は個々のsimulation particleであり、複数粒子をまとめたphase-space binではありません。
 
-- Separate 2D surface-density and 3D volume-density kernels.
-- Cubic-spline kernel with fixed or automatically initialized smoothing length.
-- Cell-linked neighbor search.
-- Symmetric pressure force.
-- Monaghan artificial viscosity.
-- Pairwise signal-speed CFL timestep.
-- Ideal-gas equation of state.
-- Optional self-gravity.
+### 3. SPH hydrodynamics
 
-Initial-condition presets:
+- 2D surface-density / 3D volume-density cubic-spline kernel
+- cell-linked neighbor search
+- symmetric pressure force
+- Monaghan型人工粘性
+- global CFL timestep
+- fixedまたはglobal adaptive smoothing length
+- 理想気体EOS
+- 弱圧縮性液体向けTait EOS
+- Barnes–Hut自己重力
+- 中心点質量、外力重力、toy cooling
 
-- Sod shock tube
-- Kelvin–Helmholtz instability
-- blast wave
-- self-gravitating gas cloud
-- rotating gas disk
+公開プリセット:
 
-### Moving mesh
+1. Sod shock tube
+2. Kelvin–Helmholtz instability
+3. Rayleigh–Taylor instability
+4. Sedov型blast wave
+5. Cloud crushing
+6. 圧力支持ガス雲
+7. Jeans不安定ガス雲
+8. 回転分子雲コア
+9. Keplerianガス円盤
+10. 自己重力ガス円盤
+11. 超新星残骸
+12. ダム崩壊
 
-Moving mesh remains a separate future engine. Dynamic Voronoi connectivity, reconstruction, Riemann fluxes, moving faces, and mesh regularization are not minor extensions of SPH and will not be hidden inside the SPH implementation.
+ガス雲では半質量半径、`t/t_ff`、内向き粒子率、最大密度、半径方向速度、速度発散を表示します。円盤ではpassive sector label、基準軌道数、半質量半径、設定Q目安を表示します。
 
-## Cosmological periodic-box mode
+### 4. 超新星残骸とcompact remnant explorer
 
-Cosmology mode provides:
+超新星機能は、次の二つを明確に分けています。
 
-- Planck 2018 ΛCDM
-- WMAP 7-year ΛCDM
-- open-universe teaching model
-- closed-universe teaching model
-- Planck background with a 2 keV WDM suppression
+- **中心天体の分類:** 教育用compact-remnant prescription
+- **爆発後の流体運動:** SPHによるejectaと周囲媒質の膨張
 
-For a selected particles-per-axis value `n`, the three-dimensional particle count is exactly:
+入力にはprogenitor mass、explosion energy、ambient density、remnant prescriptionがあります。出力にはneutron star / black hole、remnant mass、ejecta mass、fallback fraction、shock-radius proxyを表示します。
 
-```text
-Nparticle = n³
-```
+これは恒星進化、neutrino transport、general relativity、nuclear reaction networkを解いたcore-collapse simulationではありません。初期質量だけで結末が単調に決まらないことを学ぶtoy modelとして、常に警告を表示します。
 
-The default automatic PM choice is:
+### 5. 1D ALE moving mesh laboratory
 
-```text
-Nmesh = n
-PM cells = Nmesh³
-```
+v1.0では、moving meshを単なる未完成タブではなく、保存則を追跡できる独立エンジンとして実装しました。
 
-The available values are powers of two because the bundled radix-2 FFT requires them. `Nmesh = n` gives approximately one particle per PM cell initially and is a balanced teaching default. A larger mesh improves force sampling below the mean particle spacing but raises memory and FFT cost; it does not create information absent from the particle load.
+- 1次元finite-volume法
+- extensive conserved mass / momentum / energy
+- fixed mesh / moving mesh切替
+- face velocityを用いるALE flux `F - wU`
+- 一次精度HLLC Riemann solver
+- CFL timestep
+- periodic contact advection
+- reflecting-wall shock problems
+- cell幅とmesh歪みの可視化
 
-The initial-condition path is:
+公開プリセット:
 
-1. regular three-dimensional Lagrangian particle lattice;
-2. seeded real Gaussian white-noise field;
-3. FFT and smooth matter-transfer shaping;
-4. optional WDM small-scale suppression;
-5. discrete `σ8` normalization with an `8 Mpc/h` top-hat at `z = 0`;
-6. linear-growth scaling to the initial redshift;
-7. first-order Lagrangian/Zel'dovich displacement and peculiar velocity;
-8. periodic CIC + FFT PM evolution.
+1. Sod shock tube
+2. 移流する接触不連続
+3. 1D blast wave
 
-Only the **fundamental periodic box** is rendered. No translated copies of neighboring boxes are overplotted. When a particle crosses a face, its coordinate is wrapped into the opposite face.
+これは2D/3D dynamic Voronoi tessellationやAREPO相当の実装ではありません。moving face、control volume、contact advection、Galilean motionを理解するための1D数値実験です。
 
-This remains educational software rather than a production initial-condition generator. It uses a compact smooth transfer approximation, discrete box-mode normalization, 1LPT rather than 2LPT, no baryon acoustic feature model, no CLASS/CAMB table import, no particle-load glass, no CIC-window deconvolution, and no convergence-calibrated nonlinear statistics.
+## 教育機能
 
-## What the plotted particles and colors mean
+アプリには16本のguided labが組み込まれています。
 
-The canvas shows **individual simulation particles**, not phase-space bins.
+- 到達目標
+- 背景説明
+- 観察チェックリスト
+- 手順
+- 比較条件ボタン
+- 練習問題
+- ヒント
+- 模範解答
+- 適用範囲・限界
+- 設定JSON、診断CSV、PNG、実験記録Markdown
 
-- In cosmology, each equal-mass macro-particle samples the continuous dark-matter phase-space distribution, but the canvas displays configuration-space position or a projection of it.
-- In ordinary N-body mode, each point is one gravitating numerical particle.
-- In SPH mode, each point is one Lagrangian fluid particle.
+教材一覧は [docs/LAB_WORKSHEETS.md](docs/LAB_WORKSHEETS.md)、教員用解答は [docs/ANSWER_KEY.md](docs/ANSWER_KEY.md) に自動生成されます。
 
-Continuous channels display a color bar based on the visible particles' 3rd–97th percentile range. Values outside that range are clipped so a few extreme particles do not flatten all contrast. Mass, density, and specific internal energy are shown on a `log10` scale; speed is linear. Point size is not tied to particle mass.
+主な実験:
 
-- **Speed**: the magnitude of each particle velocity. Cosmology uses peculiar speed and excludes the Hubble flow.
-- **Mass**: the mass of that individual numerical particle, not the mass summed within a pixel. It is uniform in equal-mass cosmology.
-- **Density**: available for PM cosmology as CIC configuration-space density interpolated back to each particle, displayed as `ρ/ρ̄`. It is not phase-space density. Direct and Barnes–Hut N-body runs do not currently estimate density.
-- **Specific internal energy**: SPH thermal energy per unit mass.
-- **Component label**: a categorical initial-condition label, such as galaxy A disk, galaxy A nucleus, galaxy B disk, galaxy B nucleus, or center star/planetesimal/merged body. It is not automatically a chemical species or a distinct dark-matter species.
+- Eulerとleapfrog
+- DirectとBarnes–Hut
+- Cold collapse
+- 銀河衝突
+- 微惑星合体
+- cosmic web形成
+- CDM / WDM同位相比較
+- SPH shock
+- KH / RT instability
+- Jeans collapse
+- gas disk
+- supernova remnant
+- dam break
+- cloud crushing
+- fixed / moving mesh contact advection
+- SPH / finite-volume shock比較
 
-See [docs/PHYSICAL_QUANTITIES.md](docs/PHYSICAL_QUANTITIES.md) for the complete Japanese guide.
+## 可視化と物理量
 
-## Scenario stopping conditions
+- 3D perspective / orthographic
+- XY / XZ / YZ projection
+- particle / projected density / hybrid / cell表示
+- velocity vector
+- camera rotation / zoom
+- continuous color bar
+- categorical legend
+- 3–97 percentileによるrobust color range
+- speed、signed radial velocity、mass、density、pressure、temperature proxy、Mach number、divergence、specific internal energy、component label
 
-The app shows the active condition before and during each run.
+連続量と離散ラベルは混同しません。密度を計算していないDirect/Barnes–Hut N-bodyではdensity channelを無効化します。宇宙論のmass channelが一色になるのはequal-mass particleの仕様です。
 
-- **Cosmology**: stop at the requested final redshift or the maximum-step safety limit.
-- **Galaxy encounter**: stop at `t_end` or the maximum-step limit. It does not stop automatically at first pericenter or “contact,” because the collisionless macro-particles are allowed to interpenetrate.
-- **Planetesimal ring**: stop after the selected number of reference circular orbits at `M* = 1, r = 1`, or at the maximum-step limit. It does not wait until every particle merges.
-- **Other N-body/SPH presets**: stop at `t_end` or the maximum-step safety limit.
+詳しくは [docs/PHYSICAL_QUANTITIES.md](docs/PHYSICAL_QUANTITIES.md) を参照してください。
 
-Galaxy-nucleus separation, minimum separation, encounter phase, ring orbit count, and merger count are shown as live scenario status where applicable.
+## PC資源preflight
 
-## Resource preflight and CPU selection
+開始前に次を表示します。
 
-Before initialization, the application estimates peak memory from:
+- 推定peak memory [MiB / GiB]
+- browser概算RAMまたは手入力RAMに対する割合
+- JavaScript heap比
+- state、solver workspace、Worker copy、render buffer、history、safety marginの内訳
+- browserが公開するlogical processor数
+- requested / effective compute Worker数
+- work estimate / step
+- predicted ms / step
+- estimated total steps / runtime
+- Memory / CPU / Runtime / Overall risk
+- LOW / MODERATE / HIGH / BLOCKED
 
-- numerical state arrays;
-- PM mesh or tree workspace;
-- per-Worker copies and result arrays;
-- render-frame buffers;
-- renderer overhead;
-- diagnostic history;
-- a conservative safety margin.
+開始後には実測batch時間と、対応ブラウザで取得可能な現在memoryを表示します。Worker数はOSレベルのCPU予約ではなく、ブラウザに許可する並列度です。
 
-It reports estimated GiB, percentage of browser-reported or manually entered RAM, JavaScript heap percentage where exposed, browser-visible logical processors, requested compute Workers, and active Workers.
+## 再現性
 
-The Worker selector is a parallelism budget, not an operating-system CPU reservation. Direct, Barnes–Hut, and SPH use helper Workers. The bundled PM FFT currently runs in the coordinator Worker and is fixed to one compute Worker.
+- deterministic seed
+- 全設定JSON
+- 診断履歴CSV
+- canvas PNG
+- URL埋込み設定
+- guided-lab report Markdown
+- scenario-specific stopping condition
+- version、license、citation、validation document
 
-## Visualization and reproducibility
+## ローカル実行
 
-- perspective and orthographic 3D views
-- XY, XZ, and YZ projections
-- mouse rotation and zoom
-- continuous color bars and categorical legends
-- scenario-specific quantity explanations
-- render-particle cap independent of simulated particle count
-- live diagnostics, stopping condition, and scenario progress
-- deterministic random seed
-- configuration JSON import/export
-- diagnostic CSV export
-- PNG export
-- settings encoded in a shareable URL
-
-## Parallel execution model
-
-```text
-Main browser thread
-├── controls and resource preflight
-├── Canvas renderer and history chart
-└── export / import / URL sharing
-
-Coordinator Web Worker
-├── owns authoritative Float64 simulation state
-├── integrates timesteps and computes diagnostics
-├── executes serial PM FFT
-└── coordinates helper Workers
-
-Compute Web Workers
-├── Direct pair-range kernels
-├── Barnes–Hut target-range kernels
-└── SPH density and hydrodynamic target ranges
-```
-
-The public GitHub Pages build does not require `SharedArrayBuffer` or custom response headers. Typed arrays are transferred through ordinary Worker messaging, and the memory estimator includes the resulting duplication.
-
-## Quick start
-
-Requirements: Node.js 20 or newer.
+Node.js 20以上が必要です。
 
 ```bash
 npm ci
@@ -206,82 +213,110 @@ npm run verify
 npm run dev
 ```
 
-Open:
+ブラウザで開きます。
 
 ```text
 http://127.0.0.1:4173
 ```
 
-Useful commands:
+主要コマンド:
 
 ```bash
-npm run check
-npm test
-npm run build
-npm run verify
-npm run preview
+npm run check             # application / test TypeScript strict check
+npm test                  # deterministic numerical regression suite
+npm run build             # clean production build + lab documents
+npm run validate:static   # DOM, link, module graph, version contract
+npm run verify            # 上記をすべて実行
+npm run preview           # built static siteを配信
 ```
 
-## GitHub Pages deployment
+## GitHub Pages
 
-The included workflow performs strict type checking, all numerical tests, a clean build, and GitHub Pages deployment on pushes to `main`.
+`.github/workflows/deploy-pages.yml` は、`main`へのpush時に型検査、数値試験、clean build、static contract validation、Pages deploymentを実行します。
 
-1. Create an empty GitHub repository.
-2. Push this repository to `main`.
-3. In repository settings, select **GitHub Actions** as the Pages source.
-4. Wait for the deployment workflow to finish.
+1. GitHubに空のrepositoryを作成する。
+2. このrepositoryを`main`へpushする。
+3. Settings → Pages → Sourceで **GitHub Actions** を選ぶ。
+4. Actionsのbuild / deploy完了を確認する。
 
-All simulations run on the visitor's device. GitHub Pages only serves static files.
+## 検証
 
-## Validation
+v1.0の自動試験は38件です。主な範囲:
 
-`npm test` currently runs **22 deterministic tests**, including:
+- cosmology presets / WDM transfer
+- 2D / 3D SPH kernel normalization
+- pair-force momentum symmetry
+- true-2D `1/r` force
+- FFT round trip / CIC mass conservation
+- periodic PM uniform-field and perturbed-field tests
+- arbitrary `n³` and automatic PM policies
+- cosmological mass normalization and nonlinear growth
+- galaxy close passage
+- Direct / Barnes–Hut agreement
+- serial / Worker-range agreement
+- all public initial conditions
+- all N-body、SPH、moving-mesh scenariosのmulti-step stability sweep
+- all guided-lab base / variant configurationsの初期化・1 step smoke test
+- Tait liquid pressure
+- compact remnant toy behavior
+- HLLC-ALE co-moving flux
+- fixed / moving periodic conservation
+- resource LOW / HIGH / BLOCKED paths
+- Euler / leapfrog error comparison
+- guided-lab completeness
+- coordinator Worker protocol for N-body / SPH / ALE
 
-- cosmology preset and WDM-transfer limits;
-- 2D/3D SPH kernel normalization;
-- direct-force momentum symmetry and true-2D `1/r` scaling;
-- FFT round trip and CIC mass conservation;
-- uniform and perturbed PM regression cases;
-- enforced `n³` cosmology and compatible automatic mesh selection;
-- meaningful contiguous component labels;
-- cosmological mean-density mass normalization;
-- nonlinear cosmological growth by `z = 0` with mass conservation;
-- close galaxy passage before the default end time;
-- Direct/Barnes–Hut and serial/parallel agreement;
-- resource-estimator scaling and safety blocking;
-- two-body and SPH invariants.
+さらに、static contract validatorがHTML id、JavaScript binding、documentation link、compiled ES-module graph、version表記を検査します。
 
-See [docs/VALIDATION.md](docs/VALIDATION.md) for scope and remaining work.
+詳細は [docs/VALIDATION.md](docs/VALIDATION.md) を参照してください。
 
-## Scope and limitations
+## 科学的な適用範囲
 
-A visually plausible animation is not evidence that a calculation is converged or scientifically valid.
+このアプリは、数値手法の概念・保存量・分解能依存性・可視化を学ぶための教材です。以下には使用しないでください。
 
-Important current limits include:
+- precision cosmology
+- publication-grade power spectrum / halo mass function
+- realistic star formation prediction
+- core-collapse supernova outcome prediction
+- engineering water-flow design
+- quantitative galaxy-merger timescale
+- safety-critical calculation
 
-- no CLASS/CAMB transfer input, 2LPT, glass load, TreePM, or production-calibrated cosmological integration;
-- no cosmological power-spectrum estimator yet;
-- no CIC-window deconvolution or PM-force convergence suite;
-- collisional N-body has no KS/chain regularization, block timesteps, or dedicated binary treatment;
-- periodic Direct gravity is a minimum-image comparison model, not an Ewald solution;
-- SPH uses fixed smoothing length and lacks modern viscosity/conductivity switches;
-- self-gravitating SPH is for conceptual exploration rather than production collapse calculations;
-- Canvas rendering, Worker cloning, and browser heap policies limit practical scale below native HPC codes.
+主要な未実装項目:
 
-## Roadmap
+- CLASS / CAMB transfer table
+- 2LPT / higher-order IC
+- TreePM / adaptive mesh refinement
+- individual timestep
+- modern pressure-entropy SPH、MHD、chemistry、radiative transfer
+- sink particles and Jeans-resolution enforcement
+- 2D/3D Voronoi topology changes
+- high-order MUSCL reconstruction and slope limiter
+- convergence-calibrated physical-unit models
 
-1. Power-spectrum measurement and linear-growth comparison.
-2. Optional imported transfer tables and 2LPT.
-3. PM mesh/particle convergence exercises and CIC-window diagnostics.
-4. Adaptive SPH smoothing length with consistent `∇h` terms.
-5. Modern SPH dissipation switches and contact-discontinuity treatment.
-6. WebAssembly backend and optional shared-memory path.
-7. Separate moving-Voronoi finite-volume engine.
+[docs/SCIENTIFIC_SCOPE.md](docs/SCIENTIFIC_SCOPE.md) にscenarioごとの解釈可能範囲をまとめています。
 
-## Citation and contribution
+## 文書
 
-Citation metadata is provided in [`CITATION.cff`](CITATION.cff). Numerical changes should include an invariant, analytic comparison, or convergence test. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- [学生ガイド](docs/STUDENT_GUIDE.md)
+- [教員ガイド](docs/INSTRUCTOR_GUIDE.md)
+- [数値手法](docs/NUMERICAL_METHODS.md)
+- [物理量の読み方](docs/PHYSICAL_QUANTITIES.md)
+- [科学的適用範囲](docs/SCIENTIFIC_SCOPE.md)
+- [guided lab worksheets](docs/LAB_WORKSHEETS.md)
+- [教員用解答](docs/ANSWER_KEY.md)
+- [講義設計例](docs/LECTURE_IDEAS.md)
+- [architecture](docs/ARCHITECTURE.md)
+- [validation](docs/VALIDATION.md)
+- [browser validation](docs/BROWSER_VALIDATION.md)
+- [references](docs/REFERENCES.md)
+- [release checklist](docs/RELEASE_CHECKLIST.md)
+- [release notes](RELEASE_NOTES.md)
+
+## Citation
+
+`CITATION.cff` を利用できます。引用時には、software title、version、repository URL、利用したscenario・solver・設定JSONを併記してください。
 
 ## License
 
-MIT License. See [`LICENSE`](LICENSE).
+MIT License。教育利用、改変、再配布が可能です。科学的妥当性の判断は利用者の責任で行ってください。

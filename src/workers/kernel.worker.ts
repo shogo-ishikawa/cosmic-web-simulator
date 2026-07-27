@@ -135,9 +135,10 @@ scope.onmessage = (event: MessageEvent<KernelTask>) => {
             startIndex: result.startIndex,
             acceleration: result.acceleration,
             internalEnergyRate: result.internalEnergyRate,
+            divergence: result.divergence,
             maximumSignalSpeed: result.maximumSignalSpeed,
           },
-          [result.acceleration.buffer as ArrayBuffer, result.internalEnergyRate.buffer as ArrayBuffer],
+          [result.acceleration.buffer as ArrayBuffer, result.internalEnergyRate.buffer as ArrayBuffer, result.divergence.buffer as ArrayBuffer],
         );
         break;
       }

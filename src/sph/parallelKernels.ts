@@ -21,6 +21,7 @@ export interface SphHydroRangeResult {
   startIndex: number;
   acceleration: Float64Array;
   internalEnergyRate: Float64Array;
+  divergence: Float64Array;
   maximumSignalSpeed: number;
 }
 
@@ -78,6 +79,7 @@ export function computeSphHydroRange(
   const end = Math.max(start, Math.min(count, Math.round(endIndex)));
   const acceleration = new Float64Array(3 * (end - start));
   const internalEnergyRate = new Float64Array(end - start);
+  const divergence = new Float64Array(end - start);
   const h = options.smoothingLength;
   const supportRadius = 2 * h;
   const grid = new NeighborGrid(
@@ -100,6 +102,7 @@ export function computeSphHydroRange(
     let aiy = 0;
     let aiz = 0;
     let du = 0;
+    let divV = 0;
 
     grid.forEachNeighbor(i, (j, dx, dy, dz) => {
       if (j === i) return;
@@ -149,13 +152,15 @@ export function computeSphHydroRange(
         velocityDifferenceY * gradientY +
         velocityDifferenceZ * gradientZ;
       du += 0.5 * mj * common * velocityDotGradient;
+      divV -= (mj / rhoj) * velocityDotGradient;
     });
 
     acceleration[outputOffset] = aix;
     acceleration[outputOffset + 1] = aiy;
     acceleration[outputOffset + 2] = options.dimension === 3 ? aiz : 0;
     internalEnergyRate[i - start] = du;
+    divergence[i - start] = divV;
   }
 
-  return { startIndex: start, acceleration, internalEnergyRate, maximumSignalSpeed };
+  return { startIndex: start, acceleration, internalEnergyRate, divergence, maximumSignalSpeed };
 }

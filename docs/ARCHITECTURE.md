@@ -1,222 +1,270 @@
 # Architecture
 
-## Design boundary
+Cosmic Web Simulator v1.0.0 is a static, browser-local educational application. GitHub Pages only serves files; simulation state and numerical work remain on the learner's device.
 
-Cosmic Web Simulator is one static browser application with independent N-body and SPH numerical engines. Shared infrastructure includes configuration, resource prediction, rendering, diagnostics, serialization, and the Worker protocol. Engine-specific state and algorithms remain separate.
+## 1. Design goals
 
-The shared contract is deliberately small:
+1. Keep the public deployment static and account-free.
+2. Separate numerical engines from UI and rendering.
+3. Make every displayed quantity traceable to a numerical state field.
+4. Preserve deterministic experiments through configuration, seed, and version.
+5. Expose resource costs before allocation.
+6. Prefer explicit educational limitations over hidden approximations.
+7. Keep 2D/3D N-body and SPH extensible while using a deliberately scoped 1D ALE laboratory for moving mesh.
 
-- initialize a validated configuration;
-- advance one numerical step;
-- return a render frame and semantic metadata;
-- return diagnostics and a stopping-condition description;
-- report runtime Worker information;
-- dispose Worker resources.
-
-Moving mesh will implement the same external contract but will not reuse SPH internals.
-
-## Execution topology
+## 2. Repository layout
 
 ```text
-Window / main thread
-├── parameter form
-├── hardware and memory preflight
-├── simulation controls
-├── Canvas projection renderer
-├── continuous color bar / categorical legend
-├── history chart
-└── import / export / share URL
-
-simulation.worker.ts — coordinator Worker
-├── authoritative Float64 state
-├── NBodyEngine or SphEngine
-├── timestep integration
-├── diagnostics and scenario progress
-├── render-frame conversion to Float32
-├── serial PM FFT path
-└── ParallelComputeBackend
-    ├── kernel.worker.ts #1
-    ├── kernel.worker.ts #2
-    └── ... selected helper count
+cosmic-web-simulator/
+├─ public/                    static HTML, CSS, icon
+├─ src/
+│  ├─ core/                  shared types, config, diagnostics, resources
+│  ├─ nbody/                 Direct, Barnes–Hut, PM, ICs, cosmology
+│  ├─ sph/                   kernels, EOS, ICs, remnant prescriptions
+│  ├─ mesh/                  1D HLLC-ALE finite-volume engine
+│  ├─ render/                Canvas renderer and history graph
+│  ├─ education/             guided laboratories and questions
+│  ├─ workers/               coordinator and helper Workers
+│  └─ main.ts                browser UI controller
+├─ tests/                    deterministic numerical regression tests
+├─ scripts/                  build, static validation, worksheet generation
+├─ docs/                     student/instructor/scientific documentation
+└─ .github/workflows/        verification and GitHub Pages deployment
 ```
 
-The coordinator keeps the main thread responsive and prevents the UI from owning mutable numerical state. Helper Workers are created only for kernels that support actual range decomposition.
-
-## Particle semantics and render metadata
-
-A render frame contains positions and scalar arrays for individual numerical particles. It does not contain phase-space bins or pixel aggregates.
-
-The engine also returns metadata:
-
-- position label and unit;
-- scalar label and unit for speed, mass, density, internal energy, and component;
-- channels that require logarithmic scaling;
-- scenario-specific categorical component names;
-- an explanation of what one plotted particle represents;
-- an explanation of how density was estimated.
-
-This prevents the renderer from inventing physics semantics. A categorical component legend is shown only when a scenario has meaningful components. A continuous color bar uses visible-particle 3rd–97th percentile limits, clips outliers, and labels linear or `log10` scaling.
-
-Point size is a user-selected display parameter and is deliberately independent of mass.
-
-## Cosmological initial conditions
-
-The cosmological path is constrained to 3D periodic Particle–Mesh.
-
-### Particle and mesh counts
-
-For selected particles per axis `n`:
+## 3. Runtime topology
 
 ```text
-Nparticle = n³
+Main browser thread
+  ├─ DOM controls and guided labs
+  ├─ resource preflight
+  ├─ Canvas rendering
+  ├─ diagnostic history
+  ├─ import/export/share link
+  └─ coordinator Worker messaging
+
+Simulation coordinator Worker
+  ├─ owns authoritative engine state
+  ├─ advances time
+  ├─ creates render frames and diagnostics
+  ├─ N-body engine
+  ├─ SPH engine
+  └─ 1D ALE moving-mesh engine
+
+Optional helper compute Workers
+  ├─ Direct-gravity pair ranges
+  ├─ Barnes–Hut target ranges
+  └─ SPH density/hydrodynamic target ranges
 ```
 
-The automatic mesh rule is:
+Particle–Mesh FFT and the 1D ALE engine run in the coordinator Worker in v1.0. Their UI Worker count is therefore restricted so the displayed parallelism matches actual execution.
+
+## 4. Engine contract
+
+Every engine exposes the same external lifecycle:
 
 ```text
-Nmesh = n
+initialize(config)
+step(batch)
+getRenderFrame()
+getDiagnostics()
+serialize metadata
+reset / terminate
 ```
 
-The bundled FFT is radix-2, so supported `n`/mesh choices are powers of two. The initial lattice therefore has approximately one particle per PM cell. A manually larger mesh can sample the force field more finely but increases the mesh workspace roughly as `Nmesh³` and does not restore unresolved particle information.
+The internal state is not forced into one universal particle object. N-body particles, SPH particles, and finite-volume cells have different invariants and storage requirements. Commonality is kept at the boundary: control, diagnostics, rendering fields, and reproducibility metadata.
 
-### Mean-density normalization
+## 5. Data representation
 
-The code-unit mean matter density is obtained from the selected background and gravitational constant. Equal particle masses are assigned so that:
+### Authoritative state
+
+Numerical state uses structure-of-arrays typed buffers, primarily `Float64Array`:
 
 ```text
-sum(mp) / Lbox³ = rhobar_m
+x[], y[], z[]
+vx[], vy[], vz[]
+mass[]
 ```
 
-This fixes the former arbitrary `sum(mp)=1` normalization, which made gravity far too weak in a large cosmological box.
+SPH adds density, pressure, internal energy, sound speed, smoothing-related arrays, and component labels. Moving mesh stores faces and extensive cell mass, momentum, and energy.
 
-### Gaussian field and 1LPT
+### Render frame
 
-The initialization sequence is:
+A render frame is a compact copy using mostly `Float32Array` plus integer labels. It may contain:
 
-1. generate seeded real white noise on the periodic mesh;
-2. FFT to Fourier space;
-3. apply a smooth matter-transfer shape and optional WDM suppression;
-4. remove the zero mode and incompatible Nyquist-gradient modes;
-5. normalize the discrete box field to the selected `sigma8` at `z=0`;
-6. scale amplitudes to the initial redshift with a numerically integrated linear-growth factor;
-7. solve for the longitudinal first-order displacement in Fourier space;
-8. inverse FFT and interpolate displacement/velocity to the Lagrangian particle lattice;
-9. wrap displaced coordinates into the fundamental box.
+- position and velocity
+- mass, density, pressure, temperature proxy
+- Mach number, divergence, radial velocity
+- component label
+- cell faces for moving mesh
+- units, quantity availability, color semantics
 
-This is a compact 1LPT/Zel'dovich teaching implementation. It is not a replacement for a production IC generator.
+The renderer may draw a deterministic subset, while the engine always advances the full state.
 
-## Periodic Particle–Mesh
+## 6. Worker communication
 
-The current PM solver is serial within the coordinator Worker:
+Ordinary transferable `ArrayBuffer` messaging is the compatibility default. `SharedArrayBuffer` is not required because generic static hosting cannot guarantee cross-origin-isolation headers.
 
-1. periodic CIC mass deposition;
-2. conversion to density and subtraction of mean density;
-3. in-place strided radix-2 FFT in 2D or 3D;
-4. discrete-Laplacian Poisson inversion;
-5. centered spectral-gradient force;
-6. inverse FFT;
-7. CIC force and density interpolation to particles.
+The resource model includes state copies and partial-result buffers that arise from Worker parallelism. Increasing Worker count can reduce compute time while increasing memory and messaging overhead.
 
-Only one fundamental box is rendered. Numerical particle positions are wrapped to the half-open interval `[-L/2, L/2)` after crossing a periodic face. The renderer does not generate the 26 neighboring translated copies.
-
-PM is fixed to one compute Worker in the UI so reported parallelism matches the actual implementation. Future versions may parallelize deposition or replace the FFT with a WebAssembly implementation.
-
-## Galaxy encounter construction
-
-The encounter consists of two collisionless rotating disks with central nucleus particles. Their centers begin at finite separation on a close, mildly bound near-parabolic relative orbit. The target pericenter is smaller than the disk radii, making a visibly overlapping first passage likely within the default `t_end`.
-
-The engine tracks:
-
-- current central-nucleus separation;
-- minimum separation reached;
-- whether the system is approaching or receding;
-- whether the first close passage has occurred.
-
-The run does not stop on “contact,” because collisionless macro-particles may pass through one another. It stops at `t_end` or the safety step limit.
-
-## Planetesimal-ring construction
-
-The ring contains a central star and finite-radius orbiting bodies. When two finite-radius non-central bodies overlap under the perfect-merger model, they are replaced by one body with conserved total mass and linear momentum. Kinetic energy need not be conserved in a perfectly inelastic merger.
-
-The stopping time is derived from a selected number of reference circular orbits at code units `M*=1` and `r=1`:
-
-```text
-Tref = 2*pi / sqrt(G)
-t_end = Norbit * Tref
-```
-
-The engine reports orbit progress and how many particles have disappeared through mergers. It does not wait for complete coagulation.
-
-## Parallel kernels
+## 7. N-body internals
 
 ### Direct gravity
 
-The upper-triangular particle-pair domain is split into disjoint `i` ranges. Each helper computes equal-and-opposite pair contributions into a full local acceleration array. The coordinator reduces those arrays. This preserves pair antisymmetry within each Worker but incurs `O(WN)` result memory.
+- upper-triangular pair domain
+- pair antisymmetry within each helper
+- helper-local acceleration array
+- coordinator reduction
+- approximate `O(N²)` work
 
 ### Barnes–Hut
 
-Each helper receives the particle state, constructs its own quadtree or octree, and evaluates a disjoint target-particle range. Returned ranges are assembled without reduction. Tree duplication is included in the resource estimate.
+- quadtree in 2D, octree in 3D
+- helper-local tree construction
+- target-particle range partition
+- opening-angle accuracy/speed control
+- approximate `O(N log N)` work
 
-### SPH
+### Particle–Mesh
 
-Density and hydrodynamic stages are split by target-particle range. Each Worker builds a local cell-linked neighbor grid from the read-only full state. Density, neighbor count, acceleration, and internal-energy-rate ranges are assembled by the coordinator.
+- periodic CIC deposition
+- mean-density subtraction
+- radix-2 FFT
+- discrete Poisson inversion
+- spectral force
+- inverse FFT
+- CIC interpolation
 
-## Memory model
+Cosmology is forced to 3D periodic PM, with `Nparticle = n³` and a power-of-two mesh selected by policy.
 
-Authoritative simulation arrays use `Float64Array`. Render frames use `Float32Array`; component labels use compact integer arrays. The renderer may draw only a deterministic subset, but the simulation always advances the full particle set.
+## 8. SPH internals
 
-The resource model estimates:
+The SPH engine uses:
 
-- state arrays;
-- solver workspaces;
-- JavaScript tree-node overhead;
-- helper-Worker input and output copies;
-- PM real/complex density, force, displacement, and FFT work meshes;
-- render-frame arrays;
-- Canvas-side sorting and projection overhead;
-- diagnostic history;
-- a 30% or 72 MiB minimum safety margin.
+- 2D/3D cubic-spline kernel
+- cell-linked neighbor search
+- density summation
+- symmetric pressure force
+- Monaghan-style artificial viscosity
+- ideal-gas or Tait-liquid equation of state
+- CFL and acceleration-based global timestep
+- optional self-gravity
+- optional central point mass
+- simplified cooling/external gravity
+- deterministic component tracers
 
-It is a peak-allocation model, not an operating-system resident-set-size prediction.
+Adaptive smoothing in v1.0 adjusts a global smoothing scale toward a target mean neighbor count. It is not a full per-particle `h_i` and grad-h implementation.
 
-## Why ordinary ArrayBuffer messaging is the default
+## 9. 1D moving-mesh internals
 
-A generic static-host deployment cannot universally guarantee the COOP/COEP response headers needed for cross-origin isolation. The application therefore does not require `SharedArrayBuffer`. This avoids a deployment-specific failure mode and makes the static build usable from ordinary HTTPS hosting.
+The ALE engine is cell based:
 
-A later backend can select shared memory when `crossOriginIsolated` is true while retaining ordinary typed-array copies as the compatibility path.
+1. reconstruct piecewise-constant left/right states;
+2. solve an HLLC Riemann problem at each face;
+3. choose a fixed or fluid-following face velocity `w`;
+4. transform to ALE flux `F_ALE = F - w U`;
+5. update extensive mass, momentum, and energy conservatively;
+6. move faces;
+7. apply periodic or reflecting boundary handling;
+8. convert conserved state back to primitive variables.
 
-## 2D and 3D semantics
+The engine intentionally avoids presenting a false 2D Voronoi implementation. Multidimensional tessellation, slope reconstruction, and high-order time integration remain future work.
 
-A 2D state does not automatically imply a true 2D gravitational field:
+## 10. Rendering architecture
 
-- `newton-3d` with `dimension=2` constrains ordinary 3D Newtonian particles to `z=0`;
-- `poisson-2d-log` solves a true 2D Poisson system with logarithmic point potential.
+The Canvas renderer supports:
 
-Periodic PM follows the corresponding Poisson equation: 3D Newtonian PM in three dimensions, or true-2D PM in two dimensions. Planar 3D Newton gravity is not represented by a 2D FFT Poisson solve.
+- perspective/orthographic 3D projection
+- XY/XZ/YZ projection
+- particle points
+- projected-density raster
+- hybrid density plus particle display
+- 1D finite-volume cells
+- velocity vectors
+- continuous color bars and categorical legends
+- tooltip values
+- deterministic draw limit
 
-For SPH, 2D density is surface density and uses the two-dimensional kernel normalization; 3D density is volume density.
+Quantity availability is engine and solver dependent. The UI disables or omits unavailable fields rather than manufacturing placeholder values.
 
-## Configuration and reproducibility
+## 11. Educational layer
 
-Configuration is sanitized before initialization. Important enforced combinations include:
+`src/education/lessons.ts` is the single source of truth for guided laboratories. Each lab contains:
 
-- cosmology → 3D, periodic, Newtonian, Particle–Mesh, `N=n³`;
-- collisional N-body → Direct;
-- Barnes–Hut → open boundary;
-- 3D PM → 3D Newtonian Poisson;
-- 2D PM → true 2D Poisson;
-- FFT mesh → power of two;
-- automatic cosmology mesh → `Nmesh=n`.
+- title, category, level, expected time
+- objective and background
+- observation checklist
+- procedure
+- questions, hints, instructor answers
+- recommended configuration
+- controlled variants
+- scientific limitations
 
-Seed, physics settings, visualization settings, and Worker request can be exported to JSON or encoded in the share URL. Manual RAM correction is intentionally excluded because it belongs to the local device.
+The build generates:
 
-## Termination contract
+- `docs/LAB_WORKSHEETS.md` without answers
+- `docs/ANSWER_KEY.md` with instructor answers
 
-Every diagnostic packet contains:
+This prevents the in-app task, printable worksheet, and answer key from drifting apart.
 
-- a human-readable stopping-condition description;
-- live scenario status;
-- numerical step/time/redshift;
-- whether the configured final state has been reached.
+## 12. Resource preflight
 
-The main thread stops automatic stepping when the engine reaches final redshift, `t_end`, or the maximum-step safety limit.
+The resource estimator is solver aware. It estimates:
+
+- authoritative state
+- tree, mesh, FFT, neighbor, or ALE workspace
+- helper Worker input/output copies
+- rendering and projected-density workspace
+- history
+- safety margin
+- logical-CPU pressure
+- milliseconds per step and total runtime
+
+Memory, CPU, and Runtime receive separate risk levels; Overall is their maximum. A blocked allocation requires explicit acknowledgement.
+
+## 13. Reproducibility contract
+
+A reproducible experiment records:
+
+- application version/tag
+- engine/scenario
+- complete sanitized configuration
+- seed
+- numerical solver and integrator
+- particle/cell/mesh counts
+- visualization settings
+- diagnostic CSV
+
+The JSON exporter and share URL preserve scientific configuration. Device-local manual RAM correction is excluded from share URLs.
+
+## 14. Build and deployment
+
+```text
+npm run check
+npm test
+npm run build
+npm run validate:static
+```
+
+The build:
+
+1. type-checks and compiles TypeScript;
+2. generates laboratory worksheets and answer key;
+3. copies public files and documentation to `dist/`;
+4. verifies HTML IDs, UI bindings, module references, documentation links, version labels, and required warnings.
+
+GitHub Actions performs the same verification before uploading `dist/` to GitHub Pages.
+
+## 15. Extension points
+
+Recommended future additions that preserve the current architecture:
+
+- second-order MUSCL-Hancock ALE reconstruction
+- 2D Voronoi geometry as a separate, explicitly multidimensional engine
+- particle-wise adaptive SPH smoothing and sink particles
+- WebAssembly FFT/tree kernels
+- power-spectrum and halo-analysis modules
+- snapshot import/export
+- localization
+
+Any new solver should add numerical invariants, deterministic tests, resource accounting, quantity metadata, guided-lab coverage, and an explicit scientific-scope section before public release.

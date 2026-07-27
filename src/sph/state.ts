@@ -21,6 +21,7 @@ export class SphState {
   public density: Float64Array;
   public pressure: Float64Array;
   public soundSpeed: Float64Array;
+  public divergence: Float64Array;
   public count: number;
 
   public constructor(initial: SphInitialState) {
@@ -33,5 +34,6 @@ export class SphState {
     this.density = new Float64Array(this.count);
     this.pressure = new Float64Array(this.count);
     this.soundSpeed = new Float64Array(this.count);
+    this.divergence = new Float64Array(this.count);
   }
 }

@@ -9,6 +9,7 @@ import type {
   WorkerFrameMessage,
   WorkerRequest,
 } from '../core/types.js';
+import { MovingMeshEngine } from '../mesh/engine.js';
 import { NBodyEngine } from '../nbody/engine.js';
 import { SphEngine } from '../sph/engine.js';
 import { ParallelComputeBackend } from './parallelCompute.js';
@@ -19,12 +20,11 @@ let currentConfig: SimulationConfig | null = null;
 let currentRuntime: RuntimeConfig | null = null;
 
 function createEngine(config: SimulationConfig, runtime: RuntimeConfig): SimulationEngine {
-  // The radix-2 FFT Particle–Mesh path currently runs inside the coordinator Worker.
-  // Avoid allocating idle helper Workers and report the real execution width.
-  const computeWorkers =
-    config.engine === 'nbody' && config.solver === 'particle-mesh'
-      ? 1
-      : runtime.requestedComputeWorkers;
+  if (config.engine === 'mesh') return new MovingMeshEngine(config);
+  // FFT Particle–Mesh currently runs inside the coordinator Worker. Avoid idle helpers.
+  const computeWorkers = config.engine === 'nbody' && config.solver === 'particle-mesh'
+    ? 1
+    : runtime.requestedComputeWorkers;
   const backend = new ParallelComputeBackend(computeWorkers);
   return config.engine === 'nbody' ? new NBodyEngine(config, backend) : new SphEngine(config, backend);
 }
@@ -68,8 +68,14 @@ function postFrame(computeMilliseconds = 0): void {
     frame.velocities.buffer as ArrayBuffer,
     frame.masses.buffer as ArrayBuffer,
     frame.density.buffer as ArrayBuffer,
+    frame.pressure.buffer as ArrayBuffer,
+    frame.temperature.buffer as ArrayBuffer,
+    frame.machNumber.buffer as ArrayBuffer,
+    frame.radialVelocity.buffer as ArrayBuffer,
+    frame.divergence.buffer as ArrayBuffer,
     frame.internalEnergy.buffer as ArrayBuffer,
     frame.particleTypes.buffer as ArrayBuffer,
+    frame.cellWidths.buffer as ArrayBuffer,
   ]);
 }
 

@@ -12,14 +12,6 @@ const MEBIBYTE = 1024 ** 2;
 const GIBIBYTE = 1024 ** 3;
 const MAX_COMPUTE_WORKERS = 16;
 
-export function maximumUsefulComputeWorkers(config: SimulationConfig): number {
-  if (config.engine === 'nbody') {
-    if (config.solver === 'particle-mesh') return 1;
-    if (config.solver === 'direct') return Math.max(1, config.particleCount - 1);
-  }
-  return Math.max(1, config.particleCount);
-}
-
 interface NavigatorWithMemory extends Navigator {
   deviceMemory?: number;
 }
@@ -35,6 +27,15 @@ interface PerformanceWithMemory extends Performance {
 
 function finitePositive(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export function maximumUsefulComputeWorkers(config: SimulationConfig): number {
+  if (config.engine === 'mesh') return 1;
+  if (config.engine === 'nbody') {
+    if (config.solver === 'particle-mesh') return 1;
+    if (config.solver === 'direct') return Math.max(1, config.particleCount - 1);
+  }
+  return Math.max(1, config.particleCount);
 }
 
 export function detectHardwareProfile(): HardwareProfile {
@@ -63,11 +64,13 @@ export function detectHardwareProfile(): HardwareProfile {
 
 export function recommendedComputeWorkers(config: SimulationConfig, logicalProcessors: number): number {
   const logical = Math.max(1, Math.round(logicalProcessors));
+  if (config.engine === 'mesh' || (config.engine === 'nbody' && config.solver === 'particle-mesh')) {
+    return 1;
+  }
   if (logical <= 2) return 1;
-  const availableForCompute = Math.max(1, logical - 2); // UI + coordinator remain responsive.
+  const availableForCompute = Math.max(1, logical - 2); // reserve UI and coordinator capacity
 
   if (config.engine === 'nbody') {
-    if (config.solver === 'particle-mesh') return 1;
     if (config.solver === 'direct') {
       if (config.particleCount < 700) return 1;
       return Math.min(8, availableForCompute);
@@ -124,52 +127,55 @@ export function sanitizeRuntimeConfig(
   };
 }
 
+function commonRenderBreakdown(
+  count: number,
+  renderParticleLimit: number,
+  scalarArrays = 8,
+): Pick<ResourceBreakdown, 'renderFrameBytes' | 'rendererOverheadBytes' | 'diagnosticHistoryBytes'> {
+  const renderCount = Math.min(count, renderParticleLimit);
+  return {
+    // positions, velocities, masses, scalar fields, labels, optional cell width
+    renderFrameBytes: count * (24 + scalarArrays * 4 + 1),
+    rendererOverheadBytes: 44 * MEBIBYTE + renderCount * 128,
+    diagnosticHistoryBytes: 4096 * 320,
+  };
+}
+
 function nBodyBreakdown(
   config: Extract<SimulationConfig, { engine: 'nbody' }>,
   workers: number,
   renderParticleLimit: number,
 ): Omit<ResourceBreakdown, 'safetyMarginBytes'> {
   const n = config.particleCount;
-  // Float64 state: x/v/a, mass, type, and optional cosmological canonical momentum.
+  const render = commonRenderBreakdown(n, renderParticleLimit, 8);
+  // Float64 position/velocity/acceleration/mass plus labels and optional canonical momentum.
   const simulationStateBytes = n * (24 + 24 + 24 + 8 + 1 + (config.scenario === 'cosmology' ? 24 : 0));
-  const renderFrameBytes = n * (12 + 12 + 4 + 4 + 4 + 1);
-  const renderCount = Math.min(n, renderParticleLimit);
-  const rendererOverheadBytes = 36 * MEBIBYTE + renderCount * 96;
-  const diagnosticHistoryBytes = 4096 * 224;
-
-  let solverWorkspaceBytes = 3 * MEBIBYTE;
+  let solverWorkspaceBytes = 5 * MEBIBYTE;
   let workerCopiesBytes = 0;
+
   if (config.solver === 'direct') {
     if (workers > 1) {
-      // Each helper receives positions + masses and returns a full acceleration contribution.
       workerCopiesBytes = workers * n * (24 + 8 + 24) + n * 24;
     }
   } else if (config.solver === 'barnes-hut') {
-    // JavaScript tree nodes have substantial object/array overhead. This is intentionally conservative.
-    const treeBytesPerCopy = n * (config.dimension === 3 ? 620 : 430);
+    const treeBytesPerCopy = n * (config.dimension === 3 ? 640 : 450);
     solverWorkspaceBytes += treeBytesPerCopy;
     if (workers > 1) {
-      workerCopiesBytes = workers * (n * (24 + 8) + treeBytesPerCopy) + n * 24;
+      workerCopiesBytes = workers * (n * 32 + treeBytesPerCopy + n * 24) + n * 24;
     }
   } else {
-    const meshCells = config.dimension === 3 ? config.pmGridSize ** 3 : config.pmGridSize ** 2;
-    // Runtime PM uses CIC density, Fourier work arrays and spectral force fields.
-    // Cosmological initialization briefly holds a Gaussian field, k magnitudes,
-    // sigma8 smoothing buffers and three complex 1LPT displacement fields (11
-    // Float64 mesh arrays), so budget one additional array conservatively.
-    const meshArrays =
-      config.scenario === 'cosmology' ? 12 : config.dimension === 3 ? 10 : 8;
-    solverWorkspaceBytes += meshCells * meshArrays * 8 + n * 8;
+    const cells = config.dimension === 3 ? config.pmGridSize ** 3 : config.pmGridSize ** 2;
+    // CIC density, complex FFT work, three force components and 1LPT IC buffers.
+    const arrays = config.scenario === 'cosmology' ? 13 : config.dimension === 3 ? 10 : 8;
+    solverWorkspaceBytes += cells * arrays * 8 + n * 16;
   }
 
-  if (config.contactModel === 'merge') solverWorkspaceBytes += n * 72;
+  if (config.contactModel === 'merge') solverWorkspaceBytes += n * 80;
   return {
     simulationStateBytes,
     solverWorkspaceBytes,
     workerCopiesBytes,
-    renderFrameBytes,
-    rendererOverheadBytes,
-    diagnosticHistoryBytes,
+    ...render,
   };
 }
 
@@ -179,29 +185,27 @@ function sphBreakdown(
   renderParticleLimit: number,
 ): Omit<ResourceBreakdown, 'safetyMarginBytes'> {
   const n = config.particleCount;
-  // State + pressure/sound speed + current derivative arrays.
-  const simulationStateBytes = n * (24 + 24 + 8 + 8 + 8 + 8 + 8 + 1 + 24 + 8 + 2);
-  const gridBytes = n * (config.dimension === 3 ? 128 : 92) + 5 * MEBIBYTE;
+  const render = commonRenderBreakdown(n, renderParticleLimit, 8);
+  // Full Float64 hydrodynamic state and derivative fields.
+  const simulationStateBytes = n * (24 + 24 + 8 * 10 + 24 + 1 + 2);
+  const gridBytes = n * (config.dimension === 3 ? 144 : 104) + 6 * MEBIBYTE;
   let solverWorkspaceBytes = gridBytes;
-  const renderFrameBytes = n * (12 + 12 + 4 + 4 + 4 + 1);
-  const renderCount = Math.min(n, renderParticleLimit);
-  const rendererOverheadBytes = 36 * MEBIBYTE + renderCount * 96;
-  const diagnosticHistoryBytes = 4096 * 224;
-
   let workerCopiesBytes = 0;
+
   if (workers > 1) {
-    // Peak hydro phase: read-only state + one cell-linked grid per worker + returned range arrays.
-    const inputPerWorker = n * (24 + 24 + 8 + 8 + 8 + 8);
-    const gridPerWorker = n * (config.dimension === 3 ? 128 : 92);
-    workerCopiesBytes = workers * (inputPerWorker + gridPerWorker) + n * (24 + 8 + 2);
+    const inputPerWorker = n * (24 + 24 + 8 * 8);
+    const gridPerWorker = n * (config.dimension === 3 ? 144 : 104);
+    workerCopiesBytes = workers * (inputPerWorker + gridPerWorker) + n * (24 + 8 * 4);
   }
 
   if (config.selfGravity) {
-    const treeBytes = config.boundary === 'open' ? n * (config.dimension === 3 ? 620 : 430) : 0;
+    const treeBytes = config.boundary === 'open' ? n * (config.dimension === 3 ? 640 : 450) : 0;
     solverWorkspaceBytes += treeBytes + n * 24;
     if (workers > 1) {
-      const gravityPeak = workers * (n * 32 + treeBytes + n * 24) + n * 24;
-      workerCopiesBytes = Math.max(workerCopiesBytes, gravityPeak);
+      workerCopiesBytes = Math.max(
+        workerCopiesBytes,
+        workers * (n * 32 + treeBytes + n * 24) + n * 24,
+      );
     }
   }
 
@@ -209,31 +213,46 @@ function sphBreakdown(
     simulationStateBytes,
     solverWorkspaceBytes,
     workerCopiesBytes,
-    renderFrameBytes,
-    rendererOverheadBytes,
-    diagnosticHistoryBytes,
+    ...render,
+  };
+}
+
+function meshBreakdown(
+  config: Extract<SimulationConfig, { engine: 'mesh' }>,
+  renderParticleLimit: number,
+): Omit<ResourceBreakdown, 'safetyMarginBytes'> {
+  const n = config.cellCount;
+  const render = commonRenderBreakdown(n, renderParticleLimit, 8);
+  // Faces + extensive conserved fields + primitive reconstruction/flux work.
+  const simulationStateBytes = (n + 1) * 8 + n * 8 * 7;
+  const solverWorkspaceBytes = n * 8 * 18 + 4 * MEBIBYTE;
+  return {
+    simulationStateBytes,
+    solverWorkspaceBytes,
+    workerCopiesBytes: 0,
+    ...render,
   };
 }
 
 export function estimateInteractionsPerStep(config: SimulationConfig, averageNeighbors?: number): number {
+  if (config.engine === 'mesh') return Math.max(1, config.cellCount) * 40;
   const n = config.particleCount;
   if (config.engine === 'nbody') {
     if (config.solver === 'direct') return (n * Math.max(0, n - 1)) / 2;
     if (config.solver === 'particle-mesh') {
       const cells = config.dimension === 3 ? config.pmGridSize ** 3 : config.pmGridSize ** 2;
       const cicStencil = config.dimension === 3 ? 8 : 4;
-      return 2 * n * cicStencil + cells * config.dimension * Math.log2(config.pmGridSize);
+      return 2 * n * cicStencil + cells * config.dimension * Math.max(1, Math.log2(config.pmGridSize));
     }
     const coefficient = config.dimension === 3 ? 18 : 12;
     return n * Math.max(8, coefficient * Math.log2(Math.max(2, n)));
   }
+
   const neighbors =
     Number.isFinite(averageNeighbors) && (averageNeighbors ?? 0) > 0
       ? (averageNeighbors as number)
-      : config.dimension === 3
-        ? 64
-        : 36;
-  const hydroPairs = (n * neighbors) / 2;
+      : config.targetNeighbors;
+  const hydroPairs = (n * Math.max(8, neighbors)) / 2;
   if (!config.selfGravity) return hydroPairs;
   const gravity =
     config.boundary === 'open'
@@ -243,17 +262,53 @@ export function estimateInteractionsPerStep(config: SimulationConfig, averageNei
 }
 
 function complexityLabel(config: SimulationConfig): string {
+  if (config.engine === 'mesh') {
+    return `${config.meshMotion === 'moving' ? 'ALE moving' : 'fixed'} mesh · HLLC finite volume O(Ncell)`;
+  }
   if (config.engine === 'sph') {
-    return config.selfGravity ? 'SPH近傍探索 + 自己重力' : 'SPH cell-linked近傍探索';
+    const gravity = config.selfGravity ? ' + Barnes–Hut自己重力' : '';
+    return `SPH cell-linked近傍探索${gravity}`;
   }
   if (config.solver === 'direct') return 'Direct gravity O(N²)';
-  if (config.solver === 'particle-mesh') {
-    return `CIC + FFT PM ${config.pmGridSize}^${config.dimension}`;
-  }
+  if (config.solver === 'particle-mesh') return `CIC + FFT PM ${config.pmGridSize}^${config.dimension}`;
   return 'Barnes–Hut O(N log N)';
 }
 
-function riskFromFractions(memoryFraction: number | null, heapFraction: number | null): ResourceRisk {
+function estimatedSteps(config: SimulationConfig): number {
+  if (config.engine === 'nbody' && config.scenario === 'cosmology') {
+    const initialA = 1 / (1 + config.initialRedshift);
+    const finalA = 1 / (1 + config.finalRedshift);
+    return Math.min(config.maxSteps, Math.max(1, Math.ceil((finalA - initialA) / Math.max(config.timeStep, 1e-9))));
+  }
+  const nominal = Math.ceil(config.endTime / Math.max(config.timeStep, 1e-9));
+  // SPH and ALE CFL control generally reduce the actual dt; use conservative multipliers.
+  const multiplier = config.engine === 'sph' ? 2.6 : config.engine === 'mesh' ? 1.8 : config.adaptiveTimeStep ? 1.35 : 1;
+  return Math.min(config.maxSteps, Math.max(1, Math.ceil(nominal * multiplier)));
+}
+
+function predictedStepMilliseconds(
+  config: SimulationConfig,
+  interactions: number,
+  workers: number,
+): number {
+  // Deliberately conservative browser-JavaScript heuristic. The preflight labels it as an
+  // estimate; the in-app benchmark replaces it after a few real steps.
+  const parallelEfficiency = workers <= 1 ? 1 : Math.max(1, 0.72 * workers);
+  if (config.engine === 'mesh') return Math.max(0.04, config.cellCount / 28_000);
+  if (config.engine === 'nbody') {
+    if (config.solver === 'particle-mesh') {
+      const cells = config.dimension === 3 ? config.pmGridSize ** 3 : config.pmGridSize ** 2;
+      return Math.max(0.25, (cells * Math.max(1, Math.log2(config.pmGridSize))) / 180_000 + config.particleCount / 90_000);
+    }
+    if (config.solver === 'direct') return Math.max(0.05, interactions / (7_000_000 * parallelEfficiency));
+    return Math.max(0.08, interactions / (3_000_000 * parallelEfficiency));
+  }
+  const eosFactor = config.equationOfState === 'tait-liquid' ? 1.15 : 1;
+  const gravityFactor = config.selfGravity ? 1.7 : 1;
+  return Math.max(0.12, eosFactor * gravityFactor * interactions / (1_250_000 * parallelEfficiency));
+}
+
+function riskFromMemoryFractions(memoryFraction: number | null, heapFraction: number | null): ResourceRisk {
   const maximum = Math.max(memoryFraction ?? 0, heapFraction ?? 0);
   if (maximum >= 0.9) return 'blocked';
   if (maximum >= 0.6) return 'high';
@@ -261,17 +316,46 @@ function riskFromFractions(memoryFraction: number | null, heapFraction: number |
   return 'low';
 }
 
-function riskMessage(risk: ResourceRisk): string {
-  switch (risk) {
-    case 'low':
-      return '推定上は十分な余裕があります。';
-    case 'moderate':
-      return '他のタブやアプリを閉じると、より安定して実行できます。';
-    case 'high':
-      return 'メモリ圧迫やOSによるタブ停止の可能性があります。粒子数またはWorker数を下げることを推奨します。';
-    case 'blocked':
-      return '推定ピークが利用可能メモリまたはJavaScript heapの90%以上です。安全のため既定では開始しません。';
+function cpuRisk(config: SimulationConfig, workers: number, logical: number, stepMs: number): ResourceRisk {
+  const totalThreads = workers > 1 ? workers + 2 : 2; // coordinator + UI
+  const oversubscription = totalThreads / Math.max(1, logical);
+  if (oversubscription > 1.5 || stepMs > 900) return 'high';
+  if (oversubscription > 0.9 || stepMs > 180) return 'moderate';
+  if (config.engine === 'nbody' && config.solver === 'direct' && config.particleCount > 5000) return 'high';
+  return 'low';
+}
+
+function runtimeRisk(seconds: number): ResourceRisk {
+  if (seconds >= 600) return 'high';
+  if (seconds >= 90) return 'moderate';
+  return 'low';
+}
+
+const RISK_ORDER: Record<ResourceRisk, number> = { low: 0, moderate: 1, high: 2, blocked: 3 };
+function maximumRisk(...risks: ResourceRisk[]): ResourceRisk {
+  return risks.reduce((maximum, risk) => (RISK_ORDER[risk] > RISK_ORDER[maximum] ? risk : maximum), 'low');
+}
+
+function riskMessage(risk: ResourceRisk, memoryRisk: ResourceRisk, runtimeSeconds: number): string {
+  if (risk === 'blocked') {
+    return '推定ピークが利用可能RAMまたはJavaScript heapの90%以上です。安全のため既定では開始しません。';
   }
+  if (risk === 'high') {
+    return `高負荷の可能性があります（事前推定 ${formatDuration(runtimeSeconds)}）。粒子・mesh・Worker数を下げるか、まず短いbenchmarkを実行してください。`;
+  }
+  if (risk === 'moderate') {
+    return `対話的に動く可能性はありますが、事前推定は ${formatDuration(runtimeSeconds)} です。開始後の実測値を確認してください。`;
+  }
+  if (memoryRisk === 'low') return 'メモリには余裕があります。実行時間は開始後の実測benchmarkでも確認してください。';
+  return '推定上は実行可能です。';
+}
+
+function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds)) return '—';
+  if (seconds < 1) return `${Math.max(0, seconds).toFixed(1)}秒`;
+  if (seconds < 60) return `${seconds.toFixed(0)}秒`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}分${Math.round(seconds % 60)}秒`;
+  return `${Math.floor(seconds / 3600)}時間${Math.round((seconds % 3600) / 60)}分`;
 }
 
 export function estimateResources(
@@ -283,63 +367,54 @@ export function estimateResources(
   const requestedComputeWorkers = Math.max(1, runtime.requestedComputeWorkers);
   const effectiveComputeWorkers = Math.max(
     1,
-    Math.min(
-      requestedComputeWorkers,
-      hardware.logicalProcessors,
-      maximumUsefulComputeWorkers(config),
-    ),
+    Math.min(requestedComputeWorkers, hardware.logicalProcessors, maximumUsefulComputeWorkers(config)),
   );
   const base =
     config.engine === 'nbody'
       ? nBodyBreakdown(config, effectiveComputeWorkers, visualization.renderParticleLimit)
-      : sphBreakdown(config, effectiveComputeWorkers, visualization.renderParticleLimit);
-  const subtotal =
-    base.simulationStateBytes +
-    base.solverWorkspaceBytes +
-    base.workerCopiesBytes +
-    base.renderFrameBytes +
-    base.rendererOverheadBytes +
-    base.diagnosticHistoryBytes;
-  const safetyMarginBytes = Math.max(72 * MEBIBYTE, 0.3 * subtotal);
+      : config.engine === 'sph'
+        ? sphBreakdown(config, effectiveComputeWorkers, visualization.renderParticleLimit)
+        : meshBreakdown(config, visualization.renderParticleLimit);
+  const subtotal = Object.values(base).reduce((sum, value) => sum + value, 0);
+  const safetyMarginBytes = Math.max(96 * MEBIBYTE, 0.35 * subtotal);
   const breakdown: ResourceBreakdown = { ...base, safetyMarginBytes };
   const peakBytes = subtotal + safetyMarginBytes;
   const availableMemoryGiB = runtime.systemMemoryGiB;
-  const memoryPercent =
-    availableMemoryGiB === null ? null : (100 * peakBytes) / (availableMemoryGiB * GIBIBYTE);
-  const heapPercent =
-    hardware.jsHeapLimitBytes === null ? null : (100 * peakBytes) / hardware.jsHeapLimitBytes;
-  const risk = riskFromFractions(
+  const memoryPercent = availableMemoryGiB === null ? null : 100 * peakBytes / (availableMemoryGiB * GIBIBYTE);
+  const heapPercent = hardware.jsHeapLimitBytes === null ? null : 100 * peakBytes / hardware.jsHeapLimitBytes;
+  const memoryRisk = riskFromMemoryFractions(
     memoryPercent === null ? null : memoryPercent / 100,
     heapPercent === null ? null : heapPercent / 100,
   );
   const logicalProcessors = Math.max(1, hardware.logicalProcessors);
-  const theoreticalThreadSharePercent = Math.min(
-    100,
-    (100 * effectiveComputeWorkers) / logicalProcessors,
-  );
+  const theoreticalThreadSharePercent = Math.min(100, 100 * effectiveComputeWorkers / logicalProcessors);
+  const interactions = estimateInteractionsPerStep(config);
+  const steps = estimatedSteps(config);
+  const stepMilliseconds = predictedStepMilliseconds(config, interactions, effectiveComputeWorkers);
+  const runtimeSeconds = steps * stepMilliseconds / 1000;
+  const cpu = cpuRisk(config, effectiveComputeWorkers, logicalProcessors, stepMilliseconds);
+  const run = runtimeRisk(runtimeSeconds);
+  const risk = maximumRisk(memoryRisk, cpu, run);
   const notes: string[] = [];
 
   if (runtime.memorySource === 'browser') {
-    notes.push('RAM容量はDevice Memory APIのプライバシー保護された概算値です。実搭載量と異なる場合があります。');
+    notes.push('RAMはDevice Memory APIが返す丸め済み概算値です。実搭載量と異なる場合があります。');
   } else if (runtime.memorySource === 'manual') {
-    notes.push('RAM容量は手入力値です。ブラウザ固有のJavaScript heap上限とは別です。');
+    notes.push('RAMは手入力値です。ブラウザ固有のJavaScript heap上限とは別に評価します。');
   } else {
-    notes.push('RAM総量を取得できないため、PCメモリに対する割合は未算出です。手入力すると安全判定が改善します。');
+    notes.push('RAM総量を取得できないため、PCメモリ比は未算出です。手入力すると判定が改善します。');
   }
-  notes.push('物理CPUコア数はWeb APIから取得できないため、表示値はブラウザが公開する論理プロセッサ数です。');
-  const plannedWebWorkers = effectiveComputeWorkers > 1 ? effectiveComputeWorkers + 1 : 1;
-  if (plannedWebWorkers + 1 > logicalProcessors) {
-    notes.push('複数compute Worker時はcoordinator Workerも加わり、さらにUI main threadが動くため、論理プロセッサを過剰使用する可能性があります。');
-  }
+  notes.push('CPU表示は物理コア数ではなく、ブラウザが公開する論理プロセッサ数です。WorkerはOS/browser schedulerが配置します。');
+  notes.push('実行時間はアルゴリズム規模からの保守的な事前推定です。開始後の数step実測を優先してください。');
+  if (config.engine === 'mesh') notes.push('1D ALE moving-mesh engineは保存量更新を単一Workerで逐次実行します。');
   if (config.engine === 'nbody' && config.solver === 'barnes-hut' && effectiveComputeWorkers > 1) {
-    notes.push('Barnes–Hut並列版は各Workerがtreeを構築するため、Worker追加時のメモリ増加が大きくなります。');
+    notes.push('Barnes–Hut並列版は各Workerがtreeを構築するため、Worker追加に伴いメモリも増えます。');
   }
   if (config.engine === 'nbody' && config.solver === 'particle-mesh') {
-    notes.push('Particle–MeshのFFTは現在coordinator Worker内で実行するため、計算幅は1 Worker固定です。');
-    notes.push('PMメモリは粒子数よりmeshセル数に強く依存し、3Dではgrid sizeの3乗で増加します。');
+    notes.push('FFT Particle–Meshはcoordinator Worker内で実行するため、compute Workerは1固定です。3Dメモリと計算量はmesh一辺の3乗で増えます。');
   }
   if (config.engine === 'sph' && effectiveComputeWorkers > 1) {
-    notes.push('SPH並列版は粒子配列と近傍gridを各Workerへ複製するため、Worker数に比例してピークメモリが増えます。');
+    notes.push('SPH helper Workerは粒子配列と近傍gridを複製するため、並列度とピークメモリのtrade-offがあります。');
   }
 
   return {
@@ -352,10 +427,16 @@ export function estimateResources(
     effectiveComputeWorkers,
     logicalProcessors,
     theoreticalThreadSharePercent,
-    estimatedInteractionsPerStep: estimateInteractionsPerStep(config),
+    estimatedInteractionsPerStep: interactions,
+    estimatedSteps: steps,
+    predictedStepMilliseconds: stepMilliseconds,
+    estimatedRuntimeSeconds: runtimeSeconds,
     complexityLabel: complexityLabel(config),
+    memoryRisk,
+    cpuRisk: cpu,
+    runtimeRisk: run,
     risk,
-    riskMessage: riskMessage(risk),
+    riskMessage: riskMessage(risk, memoryRisk, runtimeSeconds),
     breakdown,
     notes,
   };

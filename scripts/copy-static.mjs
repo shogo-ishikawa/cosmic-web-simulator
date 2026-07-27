@@ -7,5 +7,8 @@ const root = resolve(here, '..');
 const dist = resolve(root, 'dist');
 await mkdir(dist, { recursive: true });
 await cp(resolve(root, 'public'), dist, { recursive: true });
-await cp(resolve(root, 'README.md'), resolve(dist, 'README.md'));
+for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md', 'CITATION.cff', 'SECURITY.md', 'CONTRIBUTING.md']) {
+  await cp(resolve(root, file), resolve(dist, file));
+}
+await cp(resolve(root, 'docs'), resolve(dist, 'docs'), { recursive: true });
 console.log(`Static files copied to ${dist}`);

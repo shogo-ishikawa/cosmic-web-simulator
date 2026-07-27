@@ -2,6 +2,45 @@
 
 All notable changes are documented here.
 
+## [1.0.0] — 2026-07-27
+
+### Added
+
+- A third, fully enabled numerical engine: a conservative one-dimensional HLLC-ALE finite-volume moving-mesh laboratory with fixed/moving mesh comparison, cell rendering, contact-width diagnostics, and shock/contact/blast presets.
+- Sixteen guided laboratories spanning time integration, gravity solvers, collapse, galaxy encounters, planetesimal growth, cosmological structure formation, CDM/WDM, SPH shocks and instabilities, self-gravitating gas, disks, supernova remnants, liquid dam break, cloud crushing, ALE contact advection, and method comparison.
+- Build-generated student worksheets and instructor answer key from one typed lesson catalogue.
+- Expanded SPH scenarios: Rayleigh–Taylor instability, cloud crushing, stable/unstable/rotating self-gravitating clouds, Keplerian and self-gravitating disks, supernova-remnant expansion, and weakly compressible liquid dam break.
+- Educational compact-remnant explorer with explicit non-monotonic and fallback toy prescriptions, kept separate from remnant hydrodynamics.
+- Gravity-assist and cold-collapse N-body scenarios.
+- Projected-density and hybrid rendering, velocity vectors, radial velocity, pressure, temperature proxy, Mach number, and velocity-divergence color channels.
+- Scenario-specific metrics including half-mass radius, free-fall progress, inward-flow fraction, orbit progress, Toomre-Q proxy, shock radius, mixing/cloud-survival proxies, contact width, and mesh-width statistics.
+- Arbitrary cosmological particle grids from `8³` through `96³`, with speed/balanced/resolution PM mesh policies.
+- Separate Memory, CPU, Runtime, and Overall resource risks, estimated milliseconds per step, estimated total runtime, and testable LOW/HIGH/BLOCKED paths.
+- Comprehensive student, instructor, numerical-method, physical-quantity, scientific-scope, architecture, validation, references, and release-checklist documentation.
+
+### Changed
+
+- Reorganized the application around three explicit engines and scenario-aware quantity availability.
+- Replaced a single memory-dominated LOW indicator with solver-aware memory/CPU/runtime preflight.
+- Improved self-gravitating gas and disk observability using density projection, radial flow, divergence, reference geometry, and quantitative progress metrics.
+- Clarified that supernova compact-remnant type is prescribed by an educational model and is not produced by the SPH core-collapse calculation.
+- Updated public metadata, citation information, contribution rules, security policy, and GitHub Pages verification for the stable v1.0 release.
+
+### Validation
+
+- Expanded the deterministic numerical suite from 22 to 38 tests.
+- Added all-public-scenario initialization, multi-step N-body/SPH/ALE stability sweeps, guided-lab base/variant execution, and coordinator Worker-protocol coverage.
+- Added arbitrary `n³` and PM policy, liquid EOS, compact-remnant, HLLC-ALE conservation/contact, resource risk, Euler/leapfrog, and guided-lab integrity tests.
+- Added a static public-site contract validator covering HTML IDs, TypeScript DOM bindings, ESM module references, documentation links, version labels, engine tabs, guided labs, and scientific warnings.
+- Added generated-workbook consistency to the clean production build.
+
+### Scientific scope
+
+- v1.0.0 remains university teaching software rather than research production software.
+- The moving-mesh solver is deliberately one-dimensional and first-order; it is not a multidimensional Voronoi/AREPO implementation.
+- Cosmology remains PM-only with educational 1LPT and approximate transfer shaping.
+- SPH collapse, disk, liquid, and supernova scenarios use explicitly documented simplified physics.
+
 ## [0.3.0] — 2026-07-27
 
 ### Fixed
