@@ -2,6 +2,29 @@
 
 All notable changes are documented here.
 
+## [1.0.1] — 2026-07-27
+
+### Changed
+
+- Removed the independent Guided Lab selector, fixed questions, hints, and instructor-answer catalogue.
+- Added automatically selected scenario explanations for all 24 public simulations, covering foundations, numerical methods, observations, interpretation, limitations, and key terms.
+- Renamed the public cosmology scenario to **宇宙論的重力多体系計算**.
+- Standardized Japanese terminology: **重力多体系計算** for the field/function and **N-bodyシミュレーション** for the numerical method.
+- Expanded arbitrary cosmological particle-side input from `8 <= n <= 96` to `8 <= n <= 2048`, retaining `N=n³`.
+- Expanded cosmological PM-grid configuration through 2048 per axis.
+
+### Safety
+
+- Added non-overridable browser-representation checks before allocation.
+- Configurations whose particle vectors or PM arrays exceed the standard single-TypedArray element limit are displayed and estimated but cannot start.
+- Kept ordinary RAM-risk override separate from hard browser limits.
+
+### Documentation and validation
+
+- Replaced generated worksheets and answer keys with `docs/SCENARIO_GUIDE.md`.
+- Updated public documentation, contribution rules, metadata, release notes, and static-site contracts.
+- Kept the deterministic suite at 38 tests while replacing obsolete Guided Lab tests with arbitrary `n³`, hard-limit, and scenario-guide coverage tests.
+
 ## [1.0.0] — 2026-07-27
 
 ### Added

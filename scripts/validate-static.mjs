@@ -97,25 +97,31 @@ const numericalTestCount = matches(testsTs, /\n\s*name: '[^']+',/g).length;
 if (!readme.includes(`自動試験は${numericalTestCount}件`)) fail(`README.md does not report the current ${numericalTestCount}-test suite.`);
 if (!validationDocument.includes(`**${numericalTestCount}件**`)) fail(`docs/VALIDATION.md does not report the current ${numericalTestCount}-test suite.`);
 if (!distHtml.includes('data-engine="mesh"')) fail('Moving-mesh engine tab is missing from the built application.');
-if (!distHtml.includes('GUIDED LAB') || !distHtml.includes('guidedLabSelect')) fail('Guided laboratory UI is missing.');
+if (!distHtml.includes('SIMULATION GUIDE') || !distHtml.includes('scenarioGuideContent')) fail('Scenario-guide UI is missing.');
+if (distHtml.includes('guidedLabSelect') || distHtml.includes('GUIDED LAB')) fail('Obsolete Guided Lab UI remains in the built application.');
 if (!distHtml.includes('研究用production codeではありません')) fail('Scientific-scope warning is missing from the public page.');
 
-const lessonModule = await import(`${pathToFileURL(resolve(distDir, 'src/education/lessons.js')).href}?validation=${Date.now()}`);
-const labs = lessonModule.GUIDED_LABS;
-if (!Array.isArray(labs) || labs.length < 15) fail(`Expected at least 15 built guided labs, got ${labs?.length ?? 'none'}`);
-const worksheets = await readFile(resolve(root, 'docs/LAB_WORKSHEETS.md'), 'utf8');
-const answers = await readFile(resolve(root, 'docs/ANSWER_KEY.md'), 'utf8');
-for (const lab of labs) {
-  if (!worksheets.includes(lab.title)) fail(`Student worksheet is missing lab: ${lab.title}`);
-  if (!answers.includes(lab.title)) fail(`Answer key is missing lab: ${lab.title}`);
+const guideModule = await import(`${pathToFileURL(resolve(distDir, 'src/education/scenarioGuides.js')).href}?validation=${Date.now()}`);
+const guides = guideModule.SCENARIO_GUIDES;
+const configModule = await import(`${pathToFileURL(resolve(distDir, 'src/core/config.js')).href}?validation=${Date.now()}`);
+const expectedGuideCount = configModule.N_BODY_SCENARIOS.length + configModule.SPH_SCENARIOS.length + configModule.MESH_SCENARIOS.length;
+if (!Array.isArray(guides) || guides.length !== expectedGuideCount) {
+  fail(`Expected ${expectedGuideCount} built scenario guides, got ${guides?.length ?? 'none'}`);
 }
-if (worksheets.includes('解答例')) fail('Student worksheet unexpectedly contains instructor answers.');
-if (!answers.includes('模範解答')) fail('Instructor answer key does not contain answers.');
+const guideKeys = guides.map((guide) => `${guide.engine}/${guide.scenario}`);
+if (new Set(guideKeys).size !== guideKeys.length) fail('Built scenario-guide keys are not unique.');
+const scenarioGuideDocument = await readFile(resolve(root, 'docs/SCENARIO_GUIDE.md'), 'utf8');
+for (const guide of guides) {
+  if (!scenarioGuideDocument.includes(guide.title)) fail(`Generated scenario guide is missing: ${guide.title}`);
+  if (!Array.isArray(guide.foundations) || guide.foundations.length < 3) fail(`Scenario guide lacks foundations: ${guide.title}`);
+  if (!Array.isArray(guide.limitations) || guide.limitations.length < 2) fail(`Scenario guide lacks limitations: ${guide.title}`);
+}
+if (!scenarioGuideDocument.includes('宇宙論的重力多体系計算')) fail('Requested cosmology title is missing from the generated scenario guide.');
 
 for (const required of [
   'STUDENT_GUIDE.md', 'INSTRUCTOR_GUIDE.md', 'NUMERICAL_METHODS.md', 'PHYSICAL_QUANTITIES.md',
   'SCIENTIFIC_SCOPE.md', 'ARCHITECTURE.md', 'VALIDATION.md', 'REFERENCES.md', 'RELEASE_CHECKLIST.md',
-  'LAB_WORKSHEETS.md', 'ANSWER_KEY.md',
+  'SCENARIO_GUIDE.md',
 ]) {
   if (!(await exists(resolve(root, 'docs', required)))) fail(`Required documentation is missing: docs/${required}`);
   if (!(await exists(resolve(distDir, 'docs', required)))) fail(`Built documentation is missing: dist/docs/${required}`);
@@ -125,4 +131,4 @@ for (const required of ['README.md', 'LICENSE', 'CHANGELOG.md', 'CITATION.cff', 
   if (!(await exists(resolve(distDir, required)))) fail(`Built top-level release file is missing: dist/${required}`);
 }
 
-console.log(`Static contract validation passed: ${ids.length} unique IDs, ${new Set(requiredIds).size} JS bindings, ${numericalTestCount} numerical tests, ${labs.length} guided labs, complete ESM graph, metadata, generated workbooks and Markdown links.`);
+console.log(`Static contract validation passed: ${ids.length} unique IDs, ${new Set(requiredIds).size} JS bindings, ${numericalTestCount} numerical tests, ${guides.length} scenario guides, complete ESM graph, metadata, generated scenario documentation and Markdown links.`);

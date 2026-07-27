@@ -5,17 +5,17 @@ type: software
 authors:
   - family-names: Ishikawa
     given-names: Shogo
-version: 1.0.0
+version: 1.0.1
 date-released: 2026-07-27
 license: MIT
 repository-code: "https://github.com/shogo-ishikawa/cosmic-web-simulator"
 url: "https://shogo-ishikawa.github.io/cosmic-web-simulator/"
 abstract: >-
-  Browser-local university teaching software for interactive 2D/3D gravity
-  N-body calculations, periodic FFT Particle-Mesh cosmology with 1LPT initial
+  Browser-local university teaching software for interactive 2D/3D
+  gravitational many-body calculations, periodic FFT Particle-Mesh cosmology with 1LPT initial
   conditions, SPH gas and weakly compressible liquid experiments, and a
   conservative one-dimensional HLLC-ALE moving-mesh laboratory. The release
-  includes guided experiments, student worksheets, instructor answers,
+  includes scenario-specific foundations, numerical-method explanations,
   resource preflight, diagnostics, and explicit scientific limitations.
 keywords:
   - computational astrophysics

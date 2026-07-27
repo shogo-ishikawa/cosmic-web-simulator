@@ -1,6 +1,6 @@
 # Contributing to Cosmic Web Simulator
 
-Cosmic Web Simulator is an educational scientific application. A contribution is complete only when the numerical method, visible quantity, resource cost, guided explanation, and validation agree.
+Cosmic Web Simulator is an educational scientific application. A contribution is complete only when the numerical method, visible quantity, resource cost, scenario explanation, and validation agree.
 
 ## Numerical changes
 
@@ -10,7 +10,7 @@ Cosmic Web Simulator is an educational scientific application. A contribution is
 4. Add an invariant, analytic comparison, serial/parallel agreement test, or convergence test.
 5. Update resource accounting when a new array, tree, mesh, or Worker copy changes peak memory.
 6. Add units and quantity semantics to the render frame.
-7. Add or update a guided lab when the feature is student-facing.
+7. Add or update the scenario guide when the feature is student-facing.
 8. Update scientific limitations.
 9. Run `npm run verify` before opening a pull request.
 
@@ -18,7 +18,7 @@ A visually plausible animation is not an acceptable test.
 
 ## Architecture rules
 
-- Main-thread code owns UI, Canvas rendering, export, and guided-lab interaction.
+- Main-thread code owns UI, Canvas rendering, export, and scenario-guide interaction.
 - The coordinator Worker owns authoritative numerical state.
 - Helper Workers receive explicit immutable inputs and return range outputs.
 - N-body, SPH, and ALE state remain independent behind a common lifecycle.
@@ -57,19 +57,19 @@ A multidimensional moving-mesh contribution requires, at minimum:
 
 Do not label a moving point cloud or animated Voronoi diagram as a hydrodynamic moving-mesh solver without conservative face fluxes.
 
-## Guided laboratories
+## Scenario guides
 
-Each public lab needs:
+Every public simulation needs one entry in `src/education/scenarioGuides.ts` containing:
 
-- one clear objective;
-- background that matches the implementation;
-- a controlled comparison;
+- a concise physical summary;
+- prerequisite foundations;
+- numerical-method explanation matching the implementation;
 - observable diagnostics;
-- at least one question, hint, and instructor answer;
-- a limitation statement;
-- a deterministic recommended configuration.
+- interpretation guidance;
+- at least two explicit limitations;
+- useful key terms.
 
-`docs/LAB_WORKSHEETS.md` and `docs/ANSWER_KEY.md` are generated from `src/education/lessons.ts`; edit the source, not the generated files.
+`docs/SCENARIO_GUIDE.md` is generated from this typed catalogue. Edit the TypeScript source, not the generated Markdown. Fixed questions and instructor answers are deliberately not part of the application; instructors should formulate assignments appropriate to their course.
 
 ## Documentation
 

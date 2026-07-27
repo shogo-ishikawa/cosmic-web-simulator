@@ -1,4 +1,4 @@
-# 教員ガイド — Cosmic Web Simulator v1.0
+# 教員ガイド — Cosmic Web Simulator v1.0.1
 
 ## 1. 教材の目的
 
@@ -38,7 +38,7 @@ Cosmic Web Simulatorは、学生に完成済みの数値計算を操作させる
 
 ## 4. 14回構成例
 
-| 回 | 主題 | Guided Lab | 成果物 |
+| 回 | 主題 | 使用シナリオ | 成果物 |
 |---:|---|---|---|
 | 1（50分） | ガイダンス、数値実験とは何か | 二体軌道の一部 | 初期予想とスクリーンショット |
 | 2 | Eulerとleapfrog | 数値積分法と二体軌道 | エネルギー誤差比較 |
@@ -157,31 +157,39 @@ AIは次の補助に利用できます。
 - AIが生成した説明を自分の観察に置き換える
 - 存在しない物理機能を主張していないか確認する
 
-## 11. Guided Labの使い分け
+## 11. シナリオ解説の使い方
+
+v1.0.1では独立したGuided Labと固定設問を置いていません。教員はシナリオを指定し、画面下部に自動表示される次の情報を共通知識として利用してください。
+
+- 現象の概要と前提知識
+- 実装されている数値計算法
+- 観察すべき色・vector・保存量・scenario metric
+- 結果の妥当な解釈
+- production simulationとの差
+
+課題は、授業の到達目標に合わせて次の三段階にすると扱いやすくなります。
 
 ### 入門
 
-- 二体軌道
-- 銀河衝突
-- SPH shock
-- dam break
+- 指定シナリオを既定条件で実行する
+- 解説に挙げられた物理量を一つ表示する
+- 初期状態と終了状態の差を自分の言葉で説明する
 
 ### 標準
 
-- Direct / Barnes–Hut
-- Cold collapse
-- cosmic web
-- KH / RT
-- Jeans cloud
-- supernova remnant
-- moving contact
+- seedと初期条件を固定する
+- parameterを一つだけ変える
+- PNGに加えて診断CSVから数値を一つ引用する
+- 適用限界を一つ記述する
 
 ### 発展
 
-- CDM / WDM
-- self-gravitating disk
-- cloud crushing
-- SPH / finite-volume comparison
+- resolutionまたはdtを変えた収束確認
+- 異なるsolver・離散化の比較
+- analytic scalingまたは既知の極限との比較
+- resource costと誤差のtrade-offを議論する
+
+印刷用の共通知識資料には [SCENARIO_GUIDE.md](SCENARIO_GUIDE.md) を使用できます。
 
 ## 12. 超新星の教え方
 
@@ -195,7 +203,7 @@ AIは次の補助に利用できます。
 
 ## 13. Moving meshの教え方
 
-v1.0のmoving meshは、2D Voronoiの見栄えを目的にしていません。次を観察します。
+v1.0.1のmoving meshは、2D Voronoiの見栄えを目的にしていません。次を観察します。
 
 - cellが幅を持つcontrol volumeである
 - face velocity `w`
@@ -248,10 +256,11 @@ v1.0のmoving meshは、2D Voronoiの見栄えを目的にしていません。�
 
 ## 17. カスタマイズ
 
-- `src/education/lessons.ts`: guided lab
+- `src/education/scenarioGuides.ts`: シナリオ別の基礎知識・観察点・適用限界
 - `src/core/config.ts`: scenario defaults
 - `src/*/initialConditions.ts`: initial conditions
-- `docs/`: 配布教材
+- `docs/SCENARIO_GUIDE.md`: build時に生成されるシナリオ解説
+- `docs/`: 学生・教員・科学的適用範囲の文書
 - `public/index.html`: UI
 
 変更後は必ず実行します。

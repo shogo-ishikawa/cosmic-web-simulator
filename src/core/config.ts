@@ -22,8 +22,12 @@ export const N_BODY_SCENARIOS: Array<{ key: NBodyScenario; name: string; descrip
   { key: 'disk-galaxy', name: '回転円盤銀河', description: '回転支持された薄い円盤と非軸対称構造を観察します。' },
   { key: 'galaxy-encounter', name: '銀河衝突', description: '二つの円盤銀河の近点通過、潮汐尾、collisionless相互作用を可視化します。' },
   { key: 'planetesimal-ring', name: '微惑星リング', description: '中心星周りの近接遭遇と完全非弾性合体による成長を扱います。' },
-  { key: 'cosmology', name: '宇宙論的周期box', description: 'Gaussian random fieldと1LPT初期条件から、周期PM重力でcosmic web形成を追跡します。' },
+  { key: 'cosmology', name: '宇宙論的重力多体系計算', description: 'Gaussian random fieldと1LPT初期条件から、周期境界のParticle–Mesh法でcosmic web形成を追跡します。' },
 ];
+
+export const MIN_COSMOLOGY_PARTICLES_PER_AXIS = 8;
+export const MAX_COSMOLOGY_PARTICLES_PER_AXIS = 2048;
+export const MAX_COSMOLOGY_PM_GRID_SIZE = 2048;
 
 export const SPH_SCENARIOS: Array<{ key: SphScenario; name: string; description: string }> = [
   { key: 'sod-shock', name: 'Sod shock tube', description: '衝撃波、接触不連続、希薄波を圧縮性SPHで追跡します。' },
@@ -169,9 +173,9 @@ function powerOfTwoFloor(value: number): number { return 2 ** Math.floor(Math.lo
 function powerOfTwoCeil(value: number): number { return 2 ** Math.ceil(Math.log2(Math.max(1, value))); }
 
 export function automaticPmGridSize(particlesPerAxis: number, policy: PmGridPolicy = 'balanced'): number {
-  const n = Math.max(8, Math.min(96, Math.round(particlesPerAxis)));
-  const lower = Math.max(8, powerOfTwoFloor(n));
-  const upper = Math.min(128, powerOfTwoCeil(n));
+  const n = Math.max(MIN_COSMOLOGY_PARTICLES_PER_AXIS, Math.min(MAX_COSMOLOGY_PARTICLES_PER_AXIS, Math.round(particlesPerAxis)));
+  const lower = Math.max(MIN_COSMOLOGY_PARTICLES_PER_AXIS, powerOfTwoFloor(n));
+  const upper = Math.min(MAX_COSMOLOGY_PM_GRID_SIZE, powerOfTwoCeil(n));
   if (policy === 'speed') return lower;
   if (policy === 'resolution') return upper;
   return Math.abs(n - lower) <= Math.abs(upper - n) ? lower : upper;
@@ -195,12 +199,12 @@ export function sanitizeConfig(config: SimulationConfig): SimulationConfig {
     cloned.openingAngle = Math.max(0.1, Math.min(2, cloned.openingAngle));
     cloned.pmGridMode = cloned.pmGridMode === 'auto' ? 'auto' : 'manual';
     cloned.pmGridPolicy = ['speed', 'balanced', 'resolution'].includes(cloned.pmGridPolicy) ? cloned.pmGridPolicy : 'balanced';
-    cloned.cosmologyParticlesPerAxis = Math.max(8, Math.min(96, Math.round(Number.isFinite(cloned.cosmologyParticlesPerAxis) ? cloned.cosmologyParticlesPerAxis : Math.cbrt(cloned.particleCount))));
+    cloned.cosmologyParticlesPerAxis = Math.max(MIN_COSMOLOGY_PARTICLES_PER_AXIS, Math.min(MAX_COSMOLOGY_PARTICLES_PER_AXIS, Math.round(Number.isFinite(cloned.cosmologyParticlesPerAxis) ? cloned.cosmologyParticlesPerAxis : Math.cbrt(cloned.particleCount))));
     cloned.powerSpectrumAmplitudeScale = Math.max(0.05, Math.min(5, Number.isFinite(cloned.powerSpectrumAmplitudeScale) ? cloned.powerSpectrumAmplitudeScale : 1));
     cloned.ringOrbitCount = Math.max(0.1, Math.min(1000, Number.isFinite(cloned.ringOrbitCount) ? cloned.ringOrbitCount : 2));
-    cloned.particleCount = Math.max(2, Math.min(cloned.scenario === 'cosmology' ? 96 ** 3 : 200000, Math.round(cloned.particleCount)));
+    cloned.particleCount = Math.max(2, Math.min(cloned.scenario === 'cosmology' ? MAX_COSMOLOGY_PARTICLES_PER_AXIS ** 3 : 200000, Math.round(cloned.particleCount)));
     if (cloned.scenario === 'cosmology') cloned.dimension = 3;
-    const maximumPmGrid = cloned.dimension === 3 ? 128 : 256;
+    const maximumPmGrid = cloned.scenario === 'cosmology' ? MAX_COSMOLOGY_PM_GRID_SIZE : cloned.dimension === 3 ? 128 : 256;
     const requestedPmGrid = Math.max(8, Math.min(maximumPmGrid, Math.round(cloned.pmGridSize || 32)));
     cloned.pmGridSize = Math.max(8, Math.min(maximumPmGrid, 2 ** Math.round(Math.log2(requestedPmGrid))));
     if (cloned.scenario === 'cosmology') {

@@ -1,8 +1,8 @@
 # 「計算科学基礎」での講義・演習設計例
 
-Cosmic Web Simulator v1.0.0は、Python文法を先に網羅する教材ではなく、**現象を見る→数値モデルを疑う→parameterを制御する→診断量で検証する→限界を書く**という計算科学の流れを体験する教材として設計しています。
+Cosmic Web Simulator v1.0.1は、Python文法を先に網羅する教材ではなく、**現象を見る→数値モデルを疑う→parameterを制御する→診断量で検証する→限界を書く**という計算科学の流れを体験する教材として設計しています。
 
-アプリ内にはguided labがあり、学生用worksheetは [LAB_WORKSHEETS.md](LAB_WORKSHEETS.md)、教員用解答は [ANSWER_KEY.md](ANSWER_KEY.md) にまとめられます。
+シナリオを選ぶと、基礎知識・数値手法・観察点・解釈・適用限界が画面下部へ自動表示されます。固定設問は置かず、教員が講義の到達目標に合わせて問いを設定します。共通知識資料は [SCENARIO_GUIDE.md](SCENARIO_GUIDE.md) です。
 
 ## 1. 100分授業の基本形
 
@@ -16,7 +16,7 @@ Cosmic Web Simulator v1.0.0は、Python文法を先に網羅する教材では�
 92–100分  exit ticket／設定JSON提出
 ```
 
-初学者にはAdvanced欄を閉じ、guided labの推奨設定から開始させます。得意な学生には解像度、time step、solver、resource costを追加課題にします。
+初学者にはAdvanced欄を閉じ、各シナリオの既定設定と画面下部の解説から開始させます。得意な学生には解像度、time step、solver、resource costを追加課題にします。
 
 ## 2. 14回講義への組み込み例
 
@@ -39,7 +39,7 @@ Cosmic Web Simulator v1.0.0は、Python文法を先に網羅する教材では�
 | 13 | finite-volumeとALE | moving contact | cell、Riemann flux、mesh motion |
 | 14 | 発表 | method comparison | 設定・図・診断・限界を説明する |
 
-## 3. 単発で使いやすいguided lab
+## 3. 単発で使いやすい数値実験
 
 ### 25分：数値積分法と二体軌道
 
@@ -117,7 +117,7 @@ Cosmic Web Simulator v1.0.0は、Python文法を先に網羅する教材では�
 ### 20名程度
 
 - 2名pairを基本
-- 同じlabでparameterを分担
+- 同じシナリオでparameterを分担
 - 10組の結果を共有表に集約
 - 教員は保存量・単位・color barを巡回確認
 
@@ -125,12 +125,12 @@ Cosmic Web Simulator v1.0.0は、Python文法を先に網羅する教材では�
 
 - 3名group
 - 役割を「操作」「記録」「説明」に分けて途中交代
-- 3–4種類のlabへ分散
+- 3–4種類のシナリオへ分散
 - 代表groupだけ口頭、全員Markdown report提出
 
 ### 40名以上
 
-- guided lab URLまたは設定JSONを事前配布
+- 共有URLまたは設定JSONを事前配布
 - 端末性能差を考慮してlow／standard設定を用意
 - groupごとに異なるseedではなく、比較課題では同じseedを使用
 - Google FormにPNG、CSVの要約値、考察を提出
@@ -153,7 +153,6 @@ Cosmic Web Simulator v1.0.0は、Python文法を先に網羅する教材では�
 
 ## 6. 提出物の標準
 
-- experiment record Markdown
 - configuration JSON
 - diagnostic CSV
 - initial／comparison／final PNG
@@ -194,4 +193,4 @@ AIへ質問すること自体ではなく、次を評価対象にします。
 - 同じ問題をN-body、SPH、ALEのどこまで共通化できるか論じる
 - method-specific errorを分類する
 - browser implementationとHPC production codeの違いを調べる
-- 新しいguided labを設計し、目的・診断量・limitation・answer keyを作る
+- 新しいシナリオ解説を設計し、基礎知識・観察点・診断量・適用限界と検証方法を作る

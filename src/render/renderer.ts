@@ -631,7 +631,7 @@ export class ParticleRenderer {
       this.context.fillStyle = 'rgba(220,232,250,.72)';
       this.context.font = '500 15px system-ui, sans-serif';
       this.context.textAlign = 'center';
-      this.context.fillText('初期条件を生成しています…', this.cssWidth / 2, this.cssHeight / 2);
+      this.context.fillText('初期条件を生成してください', this.cssWidth / 2, this.cssHeight / 2);
       this.context.textAlign = 'start';
       return;
     }

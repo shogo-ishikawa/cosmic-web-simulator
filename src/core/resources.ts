@@ -11,6 +11,7 @@ import type {
 const MEBIBYTE = 1024 ** 2;
 const GIBIBYTE = 1024 ** 3;
 const MAX_COMPUTE_WORKERS = 16;
+const MAX_TYPED_ARRAY_ELEMENTS = 0xffff_ffff;
 
 interface NavigatorWithMemory extends Navigator {
   deviceMemory?: number;
@@ -308,6 +309,22 @@ function predictedStepMilliseconds(
   return Math.max(0.12, eosFactor * gravityFactor * interactions / (1_250_000 * parallelEfficiency));
 }
 
+function browserRepresentationLimits(config: SimulationConfig): string[] {
+  const reasons: string[] = [];
+  const count = config.engine === 'mesh' ? config.cellCount : config.particleCount;
+  const vectorElements = count * 3;
+  if (config.engine !== 'mesh' && vectorElements > MAX_TYPED_ARRAY_ELEMENTS) {
+    reasons.push(`位置・速度配列には3N=${vectorElements.toLocaleString()}要素が必要で、単一TypedArrayの標準的な32-bit index上限 ${MAX_TYPED_ARRAY_ELEMENTS.toLocaleString()} を超えます。`);
+  }
+  if (config.engine === 'nbody' && config.solver === 'particle-mesh') {
+    const cells = config.dimension === 3 ? config.pmGridSize ** 3 : config.pmGridSize ** 2;
+    if (cells > MAX_TYPED_ARRAY_ELEMENTS) {
+      reasons.push(`PM meshは${cells.toLocaleString()} cellとなり、各FFT配列が単一TypedArrayの要素数上限を超えます。`);
+    }
+  }
+  return reasons;
+}
+
 function riskFromMemoryFractions(memoryFraction: number | null, heapFraction: number | null): ResourceRisk {
   const maximum = Math.max(memoryFraction ?? 0, heapFraction ?? 0);
   if (maximum >= 0.9) return 'blocked';
@@ -336,7 +353,15 @@ function maximumRisk(...risks: ResourceRisk[]): ResourceRisk {
   return risks.reduce((maximum, risk) => (RISK_ORDER[risk] > RISK_ORDER[maximum] ? risk : maximum), 'low');
 }
 
-function riskMessage(risk: ResourceRisk, memoryRisk: ResourceRisk, runtimeSeconds: number): string {
+function riskMessage(
+  risk: ResourceRisk,
+  memoryRisk: ResourceRisk,
+  runtimeSeconds: number,
+  hardLimitReasons: string[],
+): string {
+  if (hardLimitReasons.length > 0) {
+    return `ブラウザ実装上の配列上限を超えるため開始できません。${hardLimitReasons[0] ?? ''}`;
+  }
   if (risk === 'blocked') {
     return '推定ピークが利用可能RAMまたはJavaScript heapの90%以上です。安全のため既定では開始しません。';
   }
@@ -386,6 +411,8 @@ export function estimateResources(
     memoryPercent === null ? null : memoryPercent / 100,
     heapPercent === null ? null : heapPercent / 100,
   );
+  const hardLimitReasons = browserRepresentationLimits(config);
+  const hardLimitExceeded = hardLimitReasons.length > 0;
   const logicalProcessors = Math.max(1, hardware.logicalProcessors);
   const theoreticalThreadSharePercent = Math.min(100, 100 * effectiveComputeWorkers / logicalProcessors);
   const interactions = estimateInteractionsPerStep(config);
@@ -394,7 +421,7 @@ export function estimateResources(
   const runtimeSeconds = steps * stepMilliseconds / 1000;
   const cpu = cpuRisk(config, effectiveComputeWorkers, logicalProcessors, stepMilliseconds);
   const run = runtimeRisk(runtimeSeconds);
-  const risk = maximumRisk(memoryRisk, cpu, run);
+  const risk = hardLimitExceeded ? 'blocked' : maximumRisk(memoryRisk, cpu, run);
   const notes: string[] = [];
 
   if (runtime.memorySource === 'browser') {
@@ -416,6 +443,9 @@ export function estimateResources(
   if (config.engine === 'sph' && effectiveComputeWorkers > 1) {
     notes.push('SPH helper Workerは粒子配列と近傍gridを複製するため、並列度とピークメモリのtrade-offがあります。');
   }
+  if (hardLimitExceeded) {
+    notes.push(...hardLimitReasons.map((reason) => `解除不可: ${reason}`));
+  }
 
   return {
     peakBytes,
@@ -436,7 +466,9 @@ export function estimateResources(
     cpuRisk: cpu,
     runtimeRisk: run,
     risk,
-    riskMessage: riskMessage(risk, memoryRisk, runtimeSeconds),
+    hardLimitExceeded,
+    hardLimitReasons,
+    riskMessage: riskMessage(risk, memoryRisk, runtimeSeconds, hardLimitReasons),
     breakdown,
     notes,
   };

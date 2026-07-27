@@ -1,10 +1,10 @@
 # 物理量・色・診断量・終了条件の読み方
 
-この文書は、Cosmic Web Simulator v1.0.0の画面に現れる点、cell、色、カラーバー、diagnostics、進行状況、終了条件を説明します。
+この文書は、Cosmic Web Simulator v1.0.1の画面に現れる点、cell、色、カラーバー、diagnostics、進行状況、終了条件を説明します。
 
 ## 1. 画面上の要素
 
-### N-bodyの点
+### N-bodyシミュレーションの点
 
 1点は、位置と速度を時間発展させる1個のN-body粒子です。複数粒子をphase-space binへまとめた点ではありません。
 
@@ -16,7 +16,7 @@
 
 ### moving meshのcell
 
-1本の色付き矩形は1個の有限体積cellです。cell内の平均密度、速度、圧力などを保持し、cell faceを通るfluxでmass、momentum、energyを更新します。v1.0では1次元問題を横長のstripとして表示します。
+1本の色付き矩形は1個の有限体積cellです。cell内の平均密度、速度、圧力などを保持し、cell faceを通るfluxでmass、momentum、energyを更新します。v1.0.1では1次元問題を横長のstripとして表示します。
 
 ### projected density
 
@@ -144,7 +144,7 @@ Tait liquidではtensile instabilityを避けるため、負圧を0へclipしま
 
 局所流速をsound speedで割った指標です。`max Mach`は高速・shock-like領域を探す補助量で、厳密なshock finderが推定したupstream Mach numberとは限りません。
 
-## 5. N-body diagnostics
+## 5. 重力多体系計算のdiagnostics
 
 ### kinetic energy `K`
 
@@ -198,13 +198,15 @@ L = sum_i r_i × m_i v_i
 
 ### particle grid `n³`
 
+宇宙論では1軸あたりの整数 `n` を `8 <= n <= 2048` で入力し、総粒子数を `N=n³` と表示します。入力上限は実行保証ではありません。Resource preflightがRAM、runtime、JavaScript heap、単一TypedArrayの要素数を検査し、表現不能な条件を解除不能なBLOCKEDにします。
+
 1軸あたりの粒子数を整数 `n` で指定し、総数は
 
 ```text
 Nparticle = n³
 ```
 
-です。v1.0では `8 <= n <= 96` を許します。
+です。v1.0.1では `8 <= n <= 2048` を入力できますが、実行可否はresource preflightが判定します。
 
 ### PM mesh policy
 
@@ -269,7 +271,7 @@ kernel support内の平均粒子数です。
 
 ### smoothing length `h`
 
-kernelの空間scaleです。v1.0のadaptive optionはglobalな目標近傍数へ調整する教育用実装で、完全なparticle-wise adaptive SPHではありません。
+kernelの空間scaleです。v1.0.1のadaptive optionはglobalな目標近傍数へ調整する教育用実装で、完全なparticle-wise adaptive SPHではありません。
 
 ### half-mass radius `R50`
 

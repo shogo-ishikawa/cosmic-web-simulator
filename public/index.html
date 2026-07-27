@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="大学教育向けのブラウザ完結型N-body・Particle–Mesh・SPH・ALE moving-mesh数値実験教材" />
+    <meta name="description" content="大学教育向けのブラウザ完結型重力多体系計算・Particle–Mesh・SPH・ALE moving-mesh数値実験教材" />
     <meta name="theme-color" content="#07101d" />
     <meta name="author" content="Shogo Ishikawa" />
     <meta name="application-name" content="Cosmic Web Simulator" />
@@ -21,9 +21,9 @@
         </div>
       </div>
       <div class="header-meta">
-        <span class="header-chip">N-body · PM · SPH · ALE</span>
+        <span class="header-chip">N-body Simulation · PM · SPH · ALE</span>
         <span class="header-chip header-chip--accent">Browser-local compute</span>
-        <span class="version-label">v1.0.0</span>
+        <span class="version-label">v1.0.1</span>
       </div>
     </header>
 
@@ -33,7 +33,7 @@
           <div class="section-heading"><div><span class="eyebrow">ENGINE</span><h2>計算エンジン</h2></div></div>
           <div class="engine-switch" role="tablist" aria-label="計算エンジン">
             <button type="button" class="engine-tab is-active" data-engine="nbody" role="tab" aria-selected="true">
-              <span class="engine-tab__index">01</span><span><strong>N-body</strong><small>Gravity / PM</small></span>
+              <span class="engine-tab__index">01</span><span><strong>重力多体系計算</strong><small>N-body / PM</small></span>
             </button>
             <button type="button" class="engine-tab" data-engine="sph" role="tab" aria-selected="false">
               <span class="engine-tab__index">02</span><span><strong>SPH</strong><small>Gas / liquid</small></span>
@@ -109,7 +109,7 @@
       <section class="center-column" aria-label="シミュレーション表示">
         <article class="viewer-card">
           <div class="viewer-toolbar">
-            <div class="viewer-title"><span id="engineBadge" class="engine-badge">N-BODY</span><div><strong id="viewerScenarioTitle">Plummer星団</strong><small id="viewerScenarioSubtitle">3次元計算</small></div></div>
+            <div class="viewer-title"><span id="engineBadge" class="engine-badge">N-BODY / PM</span><div><strong id="viewerScenarioTitle">Plummer星団</strong><small id="viewerScenarioSubtitle">3次元計算</small></div></div>
             <div class="viewer-controls">
               <label><span>VIEW</span><select id="viewModeSelect"><option value="perspective">3D perspective</option><option value="orthographic">3D orthographic</option><option value="xy">XY projection</option><option value="xz">XZ projection</option><option value="yz">YZ projection</option></select></label>
               <label><span>DISPLAY</span><select id="displayModeSelect"><option value="particles">particles</option><option value="density">projected density</option><option value="hybrid">density + particles</option><option value="cells">cells</option></select></label>
@@ -140,13 +140,9 @@
           <canvas id="historyCanvas" aria-label="診断量の時間履歴グラフ"></canvas>
         </article>
 
-        <article class="guided-lab-card">
-          <div class="section-heading section-heading--row"><div><span class="eyebrow">GUIDED LAB</span><h2>観察・比較・考察</h2></div><span id="labMeta" class="header-chip">—</span></div>
-          <label class="lab-select"><span>実験を選ぶ</span><select id="guidedLabSelect"></select></label>
-          <div id="guidedLabContent" class="guided-lab-content"></div>
-          <div id="labVariantButtons" class="lab-variant-buttons"></div>
-          <div id="labQuestions" class="lab-questions"></div>
-          <div class="lab-actions"><button id="loadLabButton" type="button" class="button button--primary">推奨設定を読み込む</button><button id="exportReportButton" type="button" class="button">実験記録 Markdown</button></div>
+        <article class="scenario-guide-card">
+          <div class="section-heading section-heading--row"><div><span class="eyebrow">SIMULATION GUIDE</span><h2>このシミュレーションの基礎</h2></div><span id="scenarioGuideMeta" class="header-chip">—</span></div>
+          <div id="scenarioGuideContent" class="scenario-guide-content"></div>
         </article>
       </section>
 
@@ -183,7 +179,7 @@
           <div class="documentation-links">
             <a href="./docs/STUDENT_GUIDE.md" target="_blank" rel="noopener">学生ガイド</a>
             <a href="./docs/INSTRUCTOR_GUIDE.md" target="_blank" rel="noopener">教員ガイド</a>
-            <a href="./docs/LAB_WORKSHEETS.md" target="_blank" rel="noopener">演習シート</a>
+            <a href="./docs/SCENARIO_GUIDE.md" target="_blank" rel="noopener">シナリオ解説</a>
             <a href="./docs/NUMERICAL_METHODS.md" target="_blank" rel="noopener">数値手法</a>
             <a href="./docs/PHYSICAL_QUANTITIES.md" target="_blank" rel="noopener">物理量</a>
             <a href="./docs/SCIENTIFIC_SCOPE.md" target="_blank" rel="noopener">科学的限界</a>
@@ -205,7 +201,7 @@
       </form>
     </dialog>
 
-    <footer class="app-footer"><span>Educational browser simulation · 研究用production codeではありません。各実験の適用範囲と検証条件を確認してください。</span><span>MIT License · v1.0.0</span></footer>
+    <footer class="app-footer"><span>Educational browser simulation · 研究用production codeではありません。各実験の適用範囲と検証条件を確認してください。</span><span>MIT License · v1.0.1</span></footer>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

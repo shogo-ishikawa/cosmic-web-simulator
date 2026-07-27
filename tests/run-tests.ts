@@ -1,6 +1,8 @@
 declare const process: { exitCode?: number };
 
 import {
+  MAX_COSMOLOGY_PARTICLES_PER_AXIS,
+  MAX_COSMOLOGY_PM_GRID_SIZE,
   MESH_SCENARIOS,
   N_BODY_SCENARIOS,
   SPH_SCENARIOS,
@@ -44,7 +46,7 @@ import { cubicSplineKernel } from '../src/sph/kernel.js';
 import { computeSphDensityRange, computeSphHydroRange } from '../src/sph/parallelKernels.js';
 import { estimateCompactRemnant } from '../src/sph/remnant.js';
 import { MovingMeshEngine, hllAleFlux } from '../src/mesh/engine.js';
-import { GUIDED_LABS } from '../src/education/lessons.js';
+import { SCENARIO_GUIDES, findScenarioGuide } from '../src/education/scenarioGuides.js';
 
 interface TestCase {
   name: string;
@@ -911,82 +913,58 @@ const tests: TestCase[] = [
     },
   },
   {
-    name: 'Every guided-lab variant sanitizes and yields a finite resource estimate',
+    name: 'Cosmology accepts arbitrary n-cubed particle lattices through 2048 per axis',
     run: () => {
-      const hardware: HardwareProfile = { logicalProcessors: 8, browserDeviceMemoryGiB: 16, jsHeapLimitBytes: 4 * 1024 ** 3, crossOriginIsolated: false, preciseMemoryMeasurementAvailable: false };
-      const runtime: RuntimeConfig = { requestedComputeWorkers: 2, systemMemoryGiB: 16, memorySource: 'manual', unsafeMemoryOverride: false };
-      for (const lab of GUIDED_LABS) {
-        const base = sanitizeConfig(lab.createConfig());
-        const configurations = [base, ...lab.variants.map((variant) => sanitizeConfig(variant.apply(base)))];
-        for (const config of configurations) {
-          const estimate = estimateResources(config, runtime, hardware, defaultVisualizationConfig());
-          assert(Number.isFinite(estimate.peakBytes) && estimate.peakBytes > 0, `${lab.id}: invalid peak estimate`);
-          assert(Number.isFinite(estimate.predictedStepMilliseconds) && estimate.predictedStepMilliseconds >= 0, `${lab.id}: invalid step estimate`);
-          assert(Number.isFinite(estimate.estimatedRuntimeSeconds) && estimate.estimatedRuntimeSeconds >= 0, `${lab.id}: invalid runtime estimate`);
-          assert(['low', 'moderate', 'high', 'blocked'].includes(estimate.risk), `${lab.id}: invalid risk ${estimate.risk}`);
+      const sides = [8, 20, 31, 48, 96, 127, 256, 1024, MAX_COSMOLOGY_PARTICLES_PER_AXIS];
+      for (const side of sides) {
+        const source = getDefaultNBodyConfig('cosmology', 3);
+        source.cosmologyParticlesPerAxis = side;
+        source.pmGridMode = 'auto';
+        for (const policy of ['speed', 'balanced', 'resolution'] as const) {
+          source.pmGridPolicy = policy;
+          const config = sanitizeConfig(source) as NBodyConfig;
+          assert(config.cosmologyParticlesPerAxis === side, `${side}^3: particle side was changed`);
+          assert(config.particleCount === side ** 3, `${side}^3: total particle count is inconsistent`);
+          assert(config.pmGridSize >= 8 && config.pmGridSize <= MAX_COSMOLOGY_PM_GRID_SIZE, `${side}^3/${policy}: PM mesh out of range`);
+          assert((config.pmGridSize & (config.pmGridSize - 1)) === 0, `${side}^3/${policy}: PM mesh is not radix-2`);
         }
       }
+      const maximum = getDefaultNBodyConfig('cosmology', 3);
+      maximum.cosmologyParticlesPerAxis = 4096;
+      const clamped = sanitizeConfig(maximum) as NBodyConfig;
+      assert(clamped.cosmologyParticlesPerAxis === MAX_COSMOLOGY_PARTICLES_PER_AXIS, 'values above the public limit must clamp to 2048');
+      assert(clamped.particleCount === MAX_COSMOLOGY_PARTICLES_PER_AXIS ** 3, 'clamped total count must remain n^3');
     },
   },
   {
-    name: 'Every guided-lab base and variant initializes and advances at smoke-test resolution',
-    run: async () => {
-      const reduced = (input: SimulationConfig): SimulationConfig => {
-        const config = sanitizeConfig(structuredClone(input));
-        config.computeWorkers = 1;
-        config.stepsPerFrame = 1;
-        if (config.engine === 'nbody') {
-          if (config.scenario === 'cosmology') {
-            config.cosmologyParticlesPerAxis = 8;
-            config.pmGridMode = 'auto';
-            config.pmGridPolicy = 'balanced';
-          } else {
-            config.particleCount = Math.min(config.particleCount, 64);
-            config.timeStep = Math.min(config.timeStep, 0.0015);
-          }
-        } else if (config.engine === 'sph') {
-          config.particleCount = config.dimension === 3 ? 125 : 144;
-          config.timeStep = Math.min(config.timeStep, 1.5e-4);
-        } else {
-          config.cellCount = 64;
-          config.particleCount = 64;
-          config.timeStep = Math.min(config.timeStep, 5e-4);
-        }
-        return sanitizeConfig(config);
+    name: 'Impossible browser array layouts are hard-blocked before allocation',
+    run: () => {
+      const config = getDefaultNBodyConfig('cosmology', 3);
+      config.cosmologyParticlesPerAxis = 2048;
+      config.pmGridMode = 'auto';
+      config.pmGridPolicy = 'balanced';
+      const sanitized = sanitizeConfig(config) as NBodyConfig;
+      const hardware: HardwareProfile = {
+        logicalProcessors: 64,
+        browserDeviceMemoryGiB: 2048,
+        jsHeapLimitBytes: null,
+        crossOriginIsolated: false,
+        preciseMemoryMeasurementAvailable: false,
       };
-
-      for (const lab of GUIDED_LABS) {
-        const source = lab.createConfig();
-        const configurations = [source, ...lab.variants.map((variant) => variant.apply(source))];
-        for (let index = 0; index < configurations.length; index += 1) {
-          const config = reduced(configurations[index]!);
-          const label = index === 0 ? 'base' : lab.variants[index - 1]?.id ?? `variant-${index}`;
-          if (config.engine === 'nbody') {
-            const engine = new NBodyEngine(config);
-            await engine.initialize();
-            const dt = await engine.step();
-            assert(Number.isFinite(dt) && dt > 0, `${lab.id}/${label}: N-body did not advance`);
-            const frame = engine.getFrame();
-            assert(Array.from(frame.positions).every(Number.isFinite), `${lab.id}/${label}: non-finite N-body frame`);
-            engine.dispose();
-          } else if (config.engine === 'sph') {
-            const engine = new SphEngine(config);
-            await engine.initialize();
-            const dt = await engine.step();
-            assert(Number.isFinite(dt) && dt > 0, `${lab.id}/${label}: SPH did not advance`);
-            const frame = engine.getFrame();
-            assert(Array.from(frame.density).every((value) => Number.isFinite(value) && value > 0), `${lab.id}/${label}: invalid SPH density`);
-            engine.dispose();
-          } else {
-            const engine = new MovingMeshEngine(config);
-            engine.initialize();
-            const dt = engine.step();
-            assert(Number.isFinite(dt) && dt > 0, `${lab.id}/${label}: ALE did not advance`);
-            const frame = engine.getFrame();
-            assert(Array.from(frame.cellWidths).every((value) => Number.isFinite(value) && value > 0), `${lab.id}/${label}: invalid ALE cell width`);
-          }
-        }
-      }
+      const runtime: RuntimeConfig = {
+        requestedComputeWorkers: 1,
+        systemMemoryGiB: 2048,
+        memorySource: 'manual',
+        unsafeMemoryOverride: true,
+      };
+      const estimate = estimateResources(sanitized, runtime, hardware, defaultVisualizationConfig());
+      assert(sanitized.particleCount === 2048 ** 3, '2048^3 setting should remain representable in the configuration model');
+      assert(Number.isFinite(estimate.peakBytes) && estimate.peakBytes > 0, 'peak-memory estimate must remain finite');
+      assert(Number.isFinite(estimate.estimatedRuntimeSeconds) && estimate.estimatedRuntimeSeconds > 0, 'runtime estimate must remain finite');
+      assert(estimate.risk === 'blocked', `2048^3 must be blocked, got ${estimate.risk}`);
+      assert(estimate.hardLimitExceeded, 'TypedArray representation limit should be marked as non-overridable');
+      assert(estimate.hardLimitReasons.length >= 2, 'particle and PM arrays should each report a hard-limit reason');
+      assert(estimate.riskMessage.includes('開始できません'), 'hard-block message should clearly prohibit startup');
     },
   },
   {
@@ -1046,18 +1024,28 @@ const tests: TestCase[] = [
     },
   },
   {
-    name: 'Guided laboratory catalogue is complete and contains answerable prompts',
+    name: 'Scenario-guide catalogue covers every public simulation with useful explanations',
     run: () => {
-      assert(GUIDED_LABS.length >= 15, `expected at least 15 guided labs, got ${GUIDED_LABS.length}`);
-      assert(new Set(GUIDED_LABS.map((lab) => lab.id)).size === GUIDED_LABS.length, 'lab IDs must be unique');
-      for (const lab of GUIDED_LABS) {
-        assert(lab.objective.length > 20, `${lab.id}: objective is too short`);
-        assert(lab.procedure.length >= 2, `${lab.id}: procedure is incomplete`);
-        assert(lab.questions.length >= 1, `${lab.id}: no practice question`);
-        assert(lab.questions.every((question) => question.hint.length > 0 && question.answer.length > 0), `${lab.id}: missing hint or answer`);
-        const config = sanitizeConfig(lab.createConfig());
-        assert(config.engine === lab.createConfig().engine, `${lab.id}: lab config changes engine during sanitization`);
+      const publicScenarios = [
+        ...N_BODY_SCENARIOS.map((entry) => ({ engine: 'nbody' as const, scenario: entry.key })),
+        ...SPH_SCENARIOS.map((entry) => ({ engine: 'sph' as const, scenario: entry.key })),
+        ...MESH_SCENARIOS.map((entry) => ({ engine: 'mesh' as const, scenario: entry.key })),
+      ];
+      assert(SCENARIO_GUIDES.length === publicScenarios.length, `expected ${publicScenarios.length} scenario guides, got ${SCENARIO_GUIDES.length}`);
+      const keys = SCENARIO_GUIDES.map((guide) => `${guide.engine}/${guide.scenario}`);
+      assert(new Set(keys).size === keys.length, 'scenario-guide engine/scenario keys must be unique');
+      for (const item of publicScenarios) {
+        const guide = findScenarioGuide(item);
+        assert(guide.summary.length > 35, `${guide.engine}/${guide.scenario}: summary is too short`);
+        assert(guide.foundations.length >= 3, `${guide.engine}/${guide.scenario}: foundations are incomplete`);
+        assert(guide.numerics.length >= 2, `${guide.engine}/${guide.scenario}: numerical explanation is incomplete`);
+        assert(guide.observations.length >= 3, `${guide.engine}/${guide.scenario}: observation guidance is incomplete`);
+        assert(guide.interpretation.length >= 2, `${guide.engine}/${guide.scenario}: interpretation is incomplete`);
+        assert(guide.limitations.length >= 2, `${guide.engine}/${guide.scenario}: limitations are incomplete`);
+        assert(guide.keyTerms.length >= 4, `${guide.engine}/${guide.scenario}: key terms are incomplete`);
       }
+      const cosmology = findScenarioGuide({ engine: 'nbody', scenario: 'cosmology' });
+      assert(cosmology.title === '宇宙論的重力多体系計算', 'cosmology scenario must use the requested public title');
       const visualization = sanitizeVisualizationConfig({ displayMode: 'density', densityResolution: 190, colorChannel: 'divergence' });
       assert(visualization.densityResolution === 192, 'density grid should sanitize to a multiple of 16');
     },

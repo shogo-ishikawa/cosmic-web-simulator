@@ -1,6 +1,6 @@
 # 科学的適用範囲と解釈上の注意
 
-Cosmic Web Simulator v1.0.0は、大学の計算科学・数値天文学教育で、**数値モデル、離散化、計算資源、診断量、可視化を関連付けて学ぶ**ためのブラウザ教材です。研究用production code、観測予測コード、恒星進化コードではありません。
+Cosmic Web Simulator v1.0.1は、大学の計算科学・数値天文学教育で、**数値モデル、離散化、計算資源、診断量、可視化を関連付けて学ぶ**ためのブラウザ教材です。研究用production code、観測予測コード、恒星進化コードではありません。
 
 この文書では、各機能について「教育上妥当に観察できること」と「このアプリだけから結論してはいけないこと」を区別します。
 
@@ -23,7 +23,7 @@ Cosmic Web Simulator v1.0.0は、大学の計算科学・数値天文学教育�
 - 異なるseed、分解能、box、solverを同時に変えた結果からの単一原因の特定
 - 2次元計算を3次元現象の定量的代用とすること
 
-## 2. 重力N-body
+## 2. 重力多体系計算
 
 ### 二体・三体・重力アシスト
 
@@ -87,7 +87,7 @@ Cosmic Web Simulator v1.0.0は、大学の計算科学・数値天文学教育�
 - 粒子半径は教育用の有効衝突半径であり、現実のsize distributionではない
 - 現実の惑星形成時間や最終惑星数を予測しない
 
-## 3. 宇宙論的Particle–Mesh
+## 3. 宇宙論的重力多体系計算（Particle–Mesh）
 
 ### 適切な用途
 
@@ -108,7 +108,7 @@ Cosmic Web Simulator v1.0.0は、大学の計算科学・数値天文学教育�
 - discrete-boxでの `sigma8` 規格化
 - 1LPT初期条件
 - Planck 2018、WMAP7、open/closed toy、WDM toy preset
-- 任意の粒子格子 `8 <= n <= 96`、総粒子数 `n³`
+- 任意の粒子格子 `8 <= n <= 2048`、総粒子数 `n³`。ただし巨大条件はresource・TypedArray上限により開始前にBLOCKED
 - PM meshは2のべき乗、最大128³
 
 ### 制約
@@ -159,7 +159,7 @@ Cosmic Web Simulator v1.0.0は、大学の計算科学・数値天文学教育�
 
 ### 自己重力ガス雲
 
-v1.0には次の三種類があります。
+v1.0.1には次の三種類があります。
 
 - **stable cloud**：virial supportが比較的強い
 - **Jeans collapse**：支持が弱く中心集中が進む
@@ -182,7 +182,7 @@ v1.0には次の三種類があります。
 
 ### ガス円盤
 
-v1.0には次の二種類があります。
+v1.0.1には次の二種類があります。
 
 - **Keplerian disk**：中心点質量周りの回転
 - **self-gravitating disk**：自己重力、簡略cooling、目標Toomre-Qを含む
@@ -250,7 +250,7 @@ SPHが計算するのは、**爆発後のejectaと周囲媒質の流体力学的
 
 ## 6. 1次元ALE moving mesh
 
-v1.0のmoving-mesh engineは、**1次元cell-based ALE finite-volume laboratory**です。2次元／3次元Voronoi moving meshやAREPO互換実装ではありません。
+v1.0.1のmoving-mesh engineは、**1次元cell-based ALE finite-volume laboratory**です。2次元／3次元Voronoi moving meshやAREPO互換実装ではありません。
 
 ### 実装範囲
 

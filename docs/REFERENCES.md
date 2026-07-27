@@ -1,6 +1,6 @@
 # References and further reading
 
-Cosmic Web Simulator is an original educational implementation. It does not include source code from the publications below. The references provide the physical and numerical context for the methods and guided laboratories.
+Cosmic Web Simulator is an original educational implementation. It does not include source code from the publications below. The references provide the physical and numerical context for the methods and scenario-specific explanations.
 
 ## Gravity and N-body methods
 

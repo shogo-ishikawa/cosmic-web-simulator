@@ -1,6 +1,6 @@
-# Cosmic Web Simulator v1.0.0
+# Cosmic Web Simulator v1.0.1
 
-**Cosmic Web Simulator** は、大学の計算科学・数値宇宙物理教育向けに設計した、ブラウザ内完結型の数値実験アプリです。重力N-body、周期Particle–Mesh、SPH、1次元ALE moving meshを、可視化・診断量・guided lab・設問・模範解答と一体化しています。
+**Cosmic Web Simulator** は、大学の計算科学・数値宇宙物理教育向けに設計した、ブラウザ内完結型の数値実験アプリです。重力多体系計算、周期Particle–Mesh、SPH、1次元ALE moving meshを、可視化、診断量、計算資源の事前評価、シナリオ別解説と一体化しています。
 
 > **対象:** プログラミング初学者を含む大学学部生
 > **用途:** 講義内演習、反転学習、数値手法比較、3次元production simulationへの導入
@@ -8,17 +8,29 @@
 > **位置づけ:** 教育用。研究用production codeではありません
 > **License:** MIT
 
-![Cosmic Web Simulator v1.0の統合画面](docs/preview-v1.0-ui.png)
+![Cosmic Web Simulatorの統合画面](docs/preview-v1.0.1-ui.png)
+
+- [スマートフォン幅での表示](docs/preview-v1.0.1-mobile.png)
+- [2048³設定をallocation前に停止するpreflight](docs/preview-v1.0.1-cosmology-hard-block.png)
 
 代表的な実計算例:
 
 | 宇宙論PM | 超新星残骸SPH | fixed / moving ALE |
 |---|---|---|
-| [構造形成の実ブラウザ計算](docs/preview-v1.0-cosmology-actual.png) | [残骸膨張の実ブラウザ計算](docs/preview-v1.0-supernova-actual.png) | [接触不連続の比較](docs/preview-v1.0-ale-contact-actual.png) |
+| [構造形成のブラウザ計算](docs/preview-v1.0-cosmology-actual.png) | [残骸膨張のブラウザ計算](docs/preview-v1.0-supernova-actual.png) | [接触不連続の比較](docs/preview-v1.0-ale-contact-actual.png) |
 
-## v1.0の構成
+## v1.0.1の主要変更
 
-### 1. 重力N-body / Particle–Mesh
+- 独立したGuided Lab、設問、ヒント、模範解答を廃止しました。
+- 選択中のシミュレーションに対応して、**基礎知識、数値計算法、観察点、結果の読み方、適用限界、キーワード**を画面下部へ常時表示します。
+- 「宇宙論的周期box」を **宇宙論的重力多体系計算** へ改称しました。
+- 宇宙論の粒子格子入力を `8 <= n <= 2048` に拡張し、総粒子数を常に `N = n³` として表示します。
+- RAMや実行時間だけでなく、単一TypedArrayの要素数上限など、ブラウザ実装上の解除不能な制約を開始前に検査します。
+- 日本語UIでは、分野を指すときは「重力多体系計算」、計算手法を指すときは「N-bodyシミュレーション」と表記します。
+
+## 数値計算エンジン
+
+### 1. 重力多体系計算 / Particle–Mesh
 
 - 2次元・3次元のNewton重力
 - 平面拘束した3D Newton重力と、教材用の真の2D Poisson対数ポテンシャル
@@ -31,7 +43,7 @@
 - 完全非弾性合体の教育用接触モデル
 - open / periodic / reflecting boundary
 
-公開プリセット:
+公開シナリオ:
 
 1. 二体Kepler軌道
 2. 重力スイングバイ
@@ -41,21 +53,35 @@
 6. 回転円盤銀河
 7. 銀河衝突
 8. 微惑星リングと衝突合体
-9. 宇宙論的周期box
+9. 宇宙論的重力多体系計算
 
-### 2. 宇宙論モード
+### 2. 宇宙論的重力多体系計算
 
 - 常に3次元計算
-- 任意の整数 `n` に対する `n³` 粒子。公開UIでは `8 ≤ n ≤ 96`
-- PM meshはradix-2 FFTに合わせてSpeed / Balanced / Resolutionから自動選択
+- 1軸あたりの粒子数 `n` を任意整数で指定し、総粒子数を `N = n³` として生成
+- 公開UIの入力範囲は `8 <= n <= 2048`
+- PM meshはradix-2 FFTに合わせてSpeed / Balanced / Resolution / Manualから選択
 - Planck 2018、WMAP 7、Open toy、Closed toy、Planck + WDM 2 keV
 - seeded Gaussian random field
 - smooth matter-transfer approximation
-- discrete `σ8` normalization
+- discrete `sigma8` normalization
 - 1LPT / Zel'dovich displacement
 - comoving periodic PM evolution
 - 基本周期box 1個だけを表示し、粒子は境界でwrap
-- 粒子表示、投影密度、hybrid表示、peculiar velocity、`ρ/ρ̄`
+- 粒子表示、投影密度、hybrid表示、peculiar velocity、`rho/rhobar`
+
+#### 2048³入力の意味
+
+`2048³ = 8,589,934,592` 粒子まで**条件として入力し、必要メモリ・計算量・ブラウザ制約を評価**できます。ただし、この規模では位置配列だけでも `3N` 要素が一般的な単一TypedArrayの32-bit index上限を超えます。さらに、PM meshを2048³とすると各mesh配列も約86億cellになります。
+
+そのため、v1.0.1は次のように動作します。
+
+- 値の入力と資源見積りは許可する。
+- RAM不足や実行時間超過は通常のResource riskとして表示する。
+- TypedArrayなどブラウザ表現上の上限を超える条件は、**解除不能なBLOCKED**として初期条件生成前に停止する。
+- 実際に実行可能な上限は、端末RAM、JavaScript heap、browser、mesh、solver、時間刻みに依存する。
+
+この設計により、HPCで一般的な `512³`、`1024³`、`2048³` という粒子規模を教材上は入力・比較しつつ、ブラウザをクラッシュさせるallocationは行いません。
 
 宇宙論粒子は暗黒物質素粒子ではなく、連続的なphase-space distributionを離散化したequal-mass macro-particleです。画面上の点は個々のsimulation particleであり、複数粒子をまとめたphase-space binではありません。
 
@@ -72,7 +98,7 @@
 - Barnes–Hut自己重力
 - 中心点質量、外力重力、toy cooling
 
-公開プリセット:
+公開シナリオ:
 
 1. Sod shock tube
 2. Kelvin–Helmholtz instability
@@ -87,22 +113,20 @@
 11. 超新星残骸
 12. ダム崩壊
 
-ガス雲では半質量半径、`t/t_ff`、内向き粒子率、最大密度、半径方向速度、速度発散を表示します。円盤ではpassive sector label、基準軌道数、半質量半径、設定Q目安を表示します。
+ガス雲では半質量半径、`t/t_ff`、内向き粒子率、最大密度、半径方向速度、速度発散を表示します。円盤ではpassive sector label、基準軌道数、半質量半径、設定Toomre Qの目安を表示します。
 
-### 4. 超新星残骸とcompact remnant explorer
+### 4. 超新星残骸とcompact-remnant explorer
 
-超新星機能は、次の二つを明確に分けています。
+超新星機能は、次の二段階を分離しています。
 
 - **中心天体の分類:** 教育用compact-remnant prescription
 - **爆発後の流体運動:** SPHによるejectaと周囲媒質の膨張
 
 入力にはprogenitor mass、explosion energy、ambient density、remnant prescriptionがあります。出力にはneutron star / black hole、remnant mass、ejecta mass、fallback fraction、shock-radius proxyを表示します。
 
-これは恒星進化、neutrino transport、general relativity、nuclear reaction networkを解いたcore-collapse simulationではありません。初期質量だけで結末が単調に決まらないことを学ぶtoy modelとして、常に警告を表示します。
+これは恒星進化、neutrino transport、general relativity、nuclear reaction networkを解いたcore-collapse simulationではありません。初期質量だけで結末が単調に決まらないことを学ぶtoy modelとして、適用限界を常時表示します。
 
-### 5. 1D ALE moving mesh laboratory
-
-v1.0では、moving meshを単なる未完成タブではなく、保存則を追跡できる独立エンジンとして実装しました。
+### 5. 1D ALE moving mesh
 
 - 1次元finite-volume法
 - extensive conserved mass / momentum / energy
@@ -114,7 +138,7 @@ v1.0では、moving meshを単なる未完成タブではなく、保存則を�
 - reflecting-wall shock problems
 - cell幅とmesh歪みの可視化
 
-公開プリセット:
+公開シナリオ:
 
 1. Sod shock tube
 2. 移流する接触不連続
@@ -122,41 +146,21 @@ v1.0では、moving meshを単なる未完成タブではなく、保存則を�
 
 これは2D/3D dynamic Voronoi tessellationやAREPO相当の実装ではありません。moving face、control volume、contact advection、Galilean motionを理解するための1D数値実験です。
 
-## 教育機能
+## シミュレーション別解説
 
-アプリには16本のguided labが組み込まれています。
+Guided Labを選び直す二重構造は廃止しました。シナリオを選ぶと、画面下部の「このシミュレーションの基礎」が自動的に切り替わります。
 
-- 到達目標
-- 背景説明
-- 観察チェックリスト
-- 手順
-- 比較条件ボタン
-- 練習問題
-- ヒント
-- 模範解答
-- 適用範囲・限界
-- 設定JSON、診断CSV、PNG、実験記録Markdown
+各シナリオについて、次を表示します。
 
-教材一覧は [docs/LAB_WORKSHEETS.md](docs/LAB_WORKSHEETS.md)、教員用解答は [docs/ANSWER_KEY.md](docs/ANSWER_KEY.md) に自動生成されます。
+- 概要
+- 現象を理解するための基礎知識
+- 使用している数値計算法
+- 画面と診断量のどこを見るか
+- 結果をどう解釈するか
+- 教育用modelとしての適用限界
+- 重要キーワード
 
-主な実験:
-
-- Eulerとleapfrog
-- DirectとBarnes–Hut
-- Cold collapse
-- 銀河衝突
-- 微惑星合体
-- cosmic web形成
-- CDM / WDM同位相比較
-- SPH shock
-- KH / RT instability
-- Jeans collapse
-- gas disk
-- supernova remnant
-- dam break
-- cloud crushing
-- fixed / moving mesh contact advection
-- SPH / finite-volume shock比較
+24シナリオ分の同内容を [docs/SCENARIO_GUIDE.md](docs/SCENARIO_GUIDE.md) に自動生成します。設問や模範解答を固定せず、教員が授業目的に応じて問いを設計できる構成です。
 
 ## 可視化と物理量
 
@@ -170,7 +174,7 @@ v1.0では、moving meshを単なる未完成タブではなく、保存則を�
 - 3–97 percentileによるrobust color range
 - speed、signed radial velocity、mass、density、pressure、temperature proxy、Mach number、divergence、specific internal energy、component label
 
-連続量と離散ラベルは混同しません。密度を計算していないDirect/Barnes–Hut N-bodyではdensity channelを無効化します。宇宙論のmass channelが一色になるのはequal-mass particleの仕様です。
+連続量と離散ラベルは混同しません。密度を計算していないDirect/Barnes–Hut N-bodyシミュレーションではdensity channelを無効化します。宇宙論のmass channelが一色になるのはequal-mass particleの仕様です。
 
 詳しくは [docs/PHYSICAL_QUANTITIES.md](docs/PHYSICAL_QUANTITIES.md) を参照してください。
 
@@ -189,17 +193,17 @@ v1.0では、moving meshを単なる未完成タブではなく、保存則を�
 - estimated total steps / runtime
 - Memory / CPU / Runtime / Overall risk
 - LOW / MODERATE / HIGH / BLOCKED
+- 単一TypedArrayやPM配列の解除不能な表現上限
 
 開始後には実測batch時間と、対応ブラウザで取得可能な現在memoryを表示します。Worker数はOSレベルのCPU予約ではなく、ブラウザに許可する並列度です。
 
-## 再現性
+## 再現性と出力
 
 - deterministic seed
 - 全設定JSON
 - 診断履歴CSV
 - canvas PNG
 - URL埋込み設定
-- guided-lab report Markdown
 - scenario-specific stopping condition
 - version、license、citation、validation document
 
@@ -224,7 +228,7 @@ http://127.0.0.1:4173
 ```bash
 npm run check             # application / test TypeScript strict check
 npm test                  # deterministic numerical regression suite
-npm run build             # clean production build + lab documents
+npm run build             # clean production build + scenario guide生成
 npm run validate:static   # DOM, link, module graph, version contract
 npm run verify            # 上記をすべて実行
 npm run preview           # built static siteを配信
@@ -241,7 +245,7 @@ npm run preview           # built static siteを配信
 
 ## 検証
 
-v1.0の自動試験は38件です。主な範囲:
+v1.0.1の自動試験は38件です。主な範囲:
 
 - cosmology presets / WDM transfer
 - 2D / 3D SPH kernel normalization
@@ -249,24 +253,23 @@ v1.0の自動試験は38件です。主な範囲:
 - true-2D `1/r` force
 - FFT round trip / CIC mass conservation
 - periodic PM uniform-field and perturbed-field tests
-- arbitrary `n³` and automatic PM policies
+- arbitrary `n³` through `2048³` and automatic PM policies
+- 2048³など表現不能条件のallocation前hard block
 - cosmological mass normalization and nonlinear growth
 - galaxy close passage
 - Direct / Barnes–Hut agreement
 - serial / Worker-range agreement
-- all public initial conditions
-- all N-body、SPH、moving-mesh scenariosのmulti-step stability sweep
-- all guided-lab base / variant configurationsの初期化・1 step smoke test
+- 全24公開シナリオの初期条件と短時間安定性
 - Tait liquid pressure
-- compact remnant toy behavior
+- compact-remnant toy behavior
 - HLLC-ALE co-moving flux
 - fixed / moving periodic conservation
 - resource LOW / HIGH / BLOCKED paths
 - Euler / leapfrog error comparison
-- guided-lab completeness
+- 24件のシナリオ解説の完全性
 - coordinator Worker protocol for N-body / SPH / ALE
 
-さらに、static contract validatorがHTML id、JavaScript binding、documentation link、compiled ES-module graph、version表記を検査します。
+さらに、static contract validatorがHTML id、JavaScript binding、documentation link、compiled ES-module graph、version表記、シナリオ解説の対応関係を検査します。
 
 詳細は [docs/VALIDATION.md](docs/VALIDATION.md) を参照してください。
 
@@ -293,18 +296,18 @@ v1.0の自動試験は38件です。主な範囲:
 - 2D/3D Voronoi topology changes
 - high-order MUSCL reconstruction and slope limiter
 - convergence-calibrated physical-unit models
+- 10億粒子級を扱うHPC向け分散メモリ・MPI実装
 
 [docs/SCIENTIFIC_SCOPE.md](docs/SCIENTIFIC_SCOPE.md) にscenarioごとの解釈可能範囲をまとめています。
 
 ## 文書
 
+- [シナリオ別解説](docs/SCENARIO_GUIDE.md)
 - [学生ガイド](docs/STUDENT_GUIDE.md)
 - [教員ガイド](docs/INSTRUCTOR_GUIDE.md)
 - [数値手法](docs/NUMERICAL_METHODS.md)
 - [物理量の読み方](docs/PHYSICAL_QUANTITIES.md)
 - [科学的適用範囲](docs/SCIENTIFIC_SCOPE.md)
-- [guided lab worksheets](docs/LAB_WORKSHEETS.md)
-- [教員用解答](docs/ANSWER_KEY.md)
 - [講義設計例](docs/LECTURE_IDEAS.md)
 - [architecture](docs/ARCHITECTURE.md)
 - [validation](docs/VALIDATION.md)

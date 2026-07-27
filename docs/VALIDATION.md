@@ -1,6 +1,6 @@
-# 検証方針とv1.0.0検証結果
+# 検証方針とv1.0.1検証結果
 
-Cosmic Web Simulatorは教育用ソフトウェアですが、動画がもっともらしく見えることを「正しさ」の根拠にはしません。v1.0.0では、解析的極限、保存則、独立solver間比較、seed固定の回帰値、全公開シナリオの有限性、公開サイトの静的契約を組み合わせて検証しています。
+Cosmic Web Simulatorは教育用ソフトウェアですが、動画がもっともらしく見えることを「正しさ」の根拠にはしません。v1.0.1では、解析的極限、保存則、独立solver間比較、seed固定の回帰値、全公開シナリオの有限性、公開サイトの静的契約を組み合わせて検証しています。
 
 ## 1. 最終検証コマンド
 
@@ -18,7 +18,9 @@ clean production build
 公開HTML・DOM ID・ES module graph・文書link・version contract検査
 ```
 
-v1.0.0の最終release buildでは、すべて成功しました。
+v1.0.1の最終release buildでは、すべて成功しました。
+
+依存関係については、runtime dependencyが存在しない状態で `npm audit --omit=dev` が `0 vulnerabilities` を返しました。開発依存を含む完全な `npm audit` も試行しましたが、検証時のregistry audit endpointがHTTP 503を返したため、開発依存全体について新しい「0件」の主張は行いません。`package-lock.json`はTypeScript 5.8.3を固定しています。
 
 ## 2. 自動数値試験 **38件**
 
@@ -27,57 +29,54 @@ v1.0.0の最終release buildでは、すべて成功しました。
 1. Planck 2018代表パラメータ
 2. WDM transferの低波数極限と高波数抑制
 3. 2D／3D cubic-spline SPH kernelの数値規格化
-4. radix-2 FFTのforward／inverse round trip
-5. 2D／3D periodic CICの質量保存
-6. 一様周期格子のPM重力とdensity contrastが数値的にゼロ
-7. 摂動周期格子の有限な力、mesh質量保存、正味力ゼロ
-8. 3D `n³` cosmology loadと互換性のあるpower-of-two PM mesh
-9. 任意整数`n`に対するSpeed／Balanced／Resolution mesh policy
-10. macro-particle質量が選択した平均物質密度を再現
-11. seed固定PM計算が`z=0`までに非線形成長し、総質量を保存
+4. Newtonian pair forceの作用反作用
+5. 真の2D Poisson point forceの`1/r` scaling
+6. radix-2 FFTのforward／inverse round trip
+7. 2D／3D periodic CICの質量保存
+8. 一様周期格子のPM重力が数値的にゼロ
+9. 摂動周期格子の有限な力、density diagnostics、正味力ゼロ
+10. 3D `n³` cosmology loadと互換性のあるperiodic PM mesh
+11. 物理的意味を持つ連続したcomponent label
+12. macro-particle質量が選択した平均物質密度を再現
+13. seed固定PM計算が`z=0`までに非線形成長し、総質量を保存
 
-### 重力N-body
+### 重力多体系計算
 
-12. Newtonian pair forceの作用反作用
-13. 真の2D Poisson point forceの`1/r` scaling
-14. Barnes–HutとDirect summationの加速度比較
-15. Direct pair-range分割とserial resultの一致
-16. Barnes–Hut target-range分割とfull-tree resultの一致
-17. collisional modeがDirect法を選び、adaptive global timestepが縮小
-18. softened two-body leapfrogのenergy・mass・重心・運動量安定性
-19. 同じdtでForward Eulerのenergy driftがleapfrogより大きいこと
-20. galaxy-encounter presetが終了前に円盤の重なる近接通過へ到達
-21. 全公開N-body初期条件が有限で内部整合的
-22. 全公開N-bodyシナリオが授業用低解像度で複数step進む
+14. galaxy-encounter presetが終了前に円盤の重なる近接通過へ到達
+15. Barnes–HutとDirect summationの加速度比較
+16. Direct pair-range分割とserial resultの一致
+17. Barnes–Hut target-range分割とfull-tree resultの一致
+18. SPH target-rangeとserial hydrodynamic kernelの一致
+19. resource estimatorが粒子数、Worker複製、RAM比、安全停止を反映
+20. collisional modeがDirect法を選び、adaptive global timestepが縮小
+21. softened two-body leapfrogのenergy・mass・重心・運動量安定性
+22. 2D／3D SPH初期状態の有限density、pressure、diagnostics
+23. 任意整数`n`に対するSpeed／Balanced／Resolution PM policy
+24. 全24公開シナリオの初期条件が有限で内部整合的
 
-### SPH
+### SPH・compact remnant・ALE
 
-23. SPH density／hydrodynamic target-rangeとserial kernelの一致
-24. 2D／3D SPHの正の有限密度、有限energy、質量保存、近傍数
-25. 全公開SPH初期条件が有限で内部整合的
-26. 全公開SPHシナリオが1 finite hydrodynamic step進む
-27. 全公開SPHシナリオの短時間multi-step stability sweep
-28. Tait EOSが有限かつ正のweakly-compressible pressureを生成
-29. compact-remnant explorerが有限で、islands modeでは非単調性を保持
+25. 全公開SPHシナリオが低解像度で1 finite hydrodynamic step進む
+26. Tait EOSが有限かつ正のweakly-compressible pressureを生成
+27. compact-remnant explorerが有限で、islands modeでは非単調性を保持
+28. 一様流と共移動するfaceに対するHLLC-ALE fluxのGalilean consistency
+29. fixed／moving periodic contact testのmass・momentum・energy保存
+30. LOW／HIGH／BLOCKEDのresource-panel path
+31. 同じdtでForward Eulerのenergy driftがleapfrogより大きいこと
+32. 全公開N-bodyシミュレーションが授業用低解像度で複数step進む
+33. 全公開SPHシナリオの短時間multi-step stability sweep
+34. 全moving-meshシナリオが正のcell幅を保ち、保存量を追跡して時間発展
 
-### ALE moving mesh
+### v1.0.1の教材・巨大設定・実行契約
 
-30. 一様流と共移動するfaceに対するHLLC-ALE fluxのGalilean consistency
-31. fixed／moving periodic contact testのmass・momentum・energy保存
-32. 全公開moving-mesh初期条件が有限で内部整合的
-33. 全moving-meshシナリオが正のcell volumeを保って時間発展
-
-### 教材・資源・実行契約
-
-34. 連続した、物理的意味を持つcomponent label
-35. LOW／HIGH／BLOCKEDのresource-risk path
-36. 全guided-lab variantがsanitizeされ、有限なresource estimateを返す
-37. 全guided-lab base／variantがsmoke-test解像度で初期化・時間発展
-38. coordinator Worker protocolがN-body、SPH、ALEを初期化・stepし、全labに設問・hint・answerがあること
+35. 宇宙論粒子格子が任意整数`n`を2048まで保持し、auto PM meshをradix-2へ整合
+36. `2048³`など単一TypedArrayで表現不能な条件をallocation前に解除不能BLOCKED
+37. coordinator Worker protocolが重力多体系計算、SPH、ALEを初期化・step
+38. 全24公開シナリオに重複のない解説があり、基礎知識・数値手法・観察点・解釈・適用限界を含む
 
 ## 3. 代表的な数値回帰値
 
-以下はv1.0.0の実装回帰値です。研究予測値やconvergence済みの物理結果ではありません。
+以下はv1.0.1の実装回帰値です。研究予測値やconvergence済みの物理結果ではありません。
 
 ### 16³ cosmology PM
 
@@ -135,32 +134,41 @@ energy error: order 1e-15
 
 clean build後の`dist/`に対して、次を自動検査します。
 
-- UI versionとpackage versionが`1.0.0`
-- N-body／SPH／Moving meshの3 engine tab
+- UI versionとpackage versionが`1.0.1`
+- 重力多体系／SPH／Moving meshの3 engine tab
 - `main.ts`が参照するDOM IDの存在と重複なし
 - compiled ES moduleの相対import解決
 - source／built documentation link
-- scientific warning、guided lab、export controls
-- configuration JSON、diagnostics CSV、PNG、share URL、Markdown report
+- scientific warning、24件のscenario guide、export controls
+- configuration JSON、diagnostics CSV、PNG、share URL
 - moving-mesh tabがdisabled placeholderではないこと
 
 ### Headless Chromium checks
 
-compiled numerical modulesをheadless Chromiumへ読み込み、以下の実計算とCanvas rendererを確認しました。
+clean buildした`dist/`をHTTP配信し、公開UIと実際のWeb Worker coordinatorをheadless Chromiumから操作しました。
 
-- 16³ cosmology PMを`z=49`から`z=0`まで実行し、density projectionとcolor barを描画
-- 900-particle SPH supernova-remnant educational modelを時間発展し、shock-radius proxy、compact-remnant marker、velocity vectorを描画
-- 128-cell HLLC-ALE contact advectionをfixed／moving meshで比較描画
-- full UIのcontrol、resource panel、guided lab、diagnostics、color legend、responsive layoutをheadless browserでrender
+- Plummer星団512粒子を初期化し、重力多体系エンジンをstep `0 -> 2`
+- Sod shock tubeを初期化し、SPHエンジンをstep `0 -> 1`
+- 移流する接触不連続を初期化し、ALEエンジンをstep `0 -> 2`
+- `n=2048`で`8,589,934,592`粒子が表示され、allocation前に解除不能BLOCKEDとなること
+- 24件のscenario guideが選択中のsimulationへ追随すること
+- Guided Lab UIが存在しないこと
+- desktopと430 px幅でのresponsive layout
+- browser console/page error 0件、request failure 0件
 
-検証画像:
+v1.0.1検証画像:
 
-- `docs/preview-v1.0-ui.png`
+- `docs/preview-v1.0.1-ui.png`
+- `docs/preview-v1.0.1-cosmology-hard-block.png`
+- `docs/preview-v1.0.1-mobile.png`
+
+数値kernelを変更していないため、次のv1.0.0実計算画像もreferenceとして保持します。
+
 - `docs/preview-v1.0-cosmology-actual.png`
 - `docs/preview-v1.0-supernova-actual.png`
 - `docs/preview-v1.0-ale-contact-actual.png`
 
-GitHub Pagesへdeployした後は、実公開URLからもう一度、Worker起動、各engineの1 batch、download controls、mobile表示を確認してください。これはhosting headersやbrowser extensionまでrelease archive内で保証できないためです。
+GitHub Pagesへdeployした後は、実公開URLからもう一度、Worker起動、各engineの1 batch、download controls、share URL、mobile表示を確認してください。hosting headersやbrowser extensionまではrelease archive内で保証できないためです。
 
 ## 5. 診断量の解釈
 
@@ -214,4 +222,4 @@ preflightのmemoryはallocation estimateです。runtimeはsolver work modelとb
 - 2D／3D Voronoi geometry
 - independent Riemann-solver comparison
 
-したがって、v1.0.0は**大学の数値計算法教育、定性的比較、controlled numerical experiment**には利用できますが、precision cosmology、star-formation prediction、core-collapse outcome prediction、engineering liquid designには使用しないでください。
+したがって、v1.0.1は**大学の数値計算法教育、定性的比較、controlled numerical experiment**には利用できますが、precision cosmology、star-formation prediction、core-collapse outcome prediction、engineering liquid designには使用しないでください。

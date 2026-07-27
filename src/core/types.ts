@@ -207,6 +207,9 @@ export interface ResourceEstimate {
   cpuRisk: ResourceRisk;
   runtimeRisk: ResourceRisk;
   risk: ResourceRisk;
+  /** True when the current typed-array representation cannot address the requested state, regardless of installed RAM. */
+  hardLimitExceeded: boolean;
+  hardLimitReasons: string[];
   riskMessage: string;
   breakdown: ResourceBreakdown;
   notes: string[];

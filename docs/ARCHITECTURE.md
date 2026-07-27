@@ -1,6 +1,6 @@
 # Architecture
 
-Cosmic Web Simulator v1.0.0 is a static, browser-local educational application. GitHub Pages only serves files; simulation state and numerical work remain on the learner's device.
+Cosmic Web Simulator v1.0.1 is a static, browser-local educational application. GitHub Pages only serves files; simulation state and numerical work remain on the learner's device.
 
 ## 1. Design goals
 
@@ -23,11 +23,11 @@ cosmic-web-simulator/
 │  ├─ sph/                   kernels, EOS, ICs, remnant prescriptions
 │  ├─ mesh/                  1D HLLC-ALE finite-volume engine
 │  ├─ render/                Canvas renderer and history graph
-│  ├─ education/             guided laboratories and questions
+│  ├─ education/             scenario-specific foundations and limitations
 │  ├─ workers/               coordinator and helper Workers
 │  └─ main.ts                browser UI controller
 ├─ tests/                    deterministic numerical regression tests
-├─ scripts/                  build, static validation, worksheet generation
+├─ scripts/                  build, static validation, scenario-guide generation
 ├─ docs/                     student/instructor/scientific documentation
 └─ .github/workflows/        verification and GitHub Pages deployment
 ```
@@ -36,7 +36,7 @@ cosmic-web-simulator/
 
 ```text
 Main browser thread
-  ├─ DOM controls and guided labs
+  ├─ DOM controls and scenario guide
   ├─ resource preflight
   ├─ Canvas rendering
   ├─ diagnostic history
@@ -153,7 +153,7 @@ The SPH engine uses:
 - simplified cooling/external gravity
 - deterministic component tracers
 
-Adaptive smoothing in v1.0 adjusts a global smoothing scale toward a target mean neighbor count. It is not a full per-particle `h_i` and grad-h implementation.
+Adaptive smoothing in v1.0.1 adjusts a global smoothing scale toward a target mean neighbor count. It is not a full per-particle `h_i` and grad-h implementation.
 
 ## 9. 1D moving-mesh internals
 
@@ -189,27 +189,23 @@ Quantity availability is engine and solver dependent. The UI disables or omits u
 
 ## 11. Educational layer
 
-`src/education/lessons.ts` is the single source of truth for guided laboratories. Each lab contains:
+`src/education/scenarioGuides.ts` is the single source of truth for the explanatory layer. Every public `engine/scenario` pair has exactly one typed entry containing:
 
-- title, category, level, expected time
-- objective and background
-- observation checklist
-- procedure
-- questions, hints, instructor answers
-- recommended configuration
-- controlled variants
-- scientific limitations
+- title, category, and concise summary
+- prerequisite physical foundations
+- numerical-method explanation matching the implementation
+- observable fields and diagnostics
+- interpretation guidance
+- explicit scientific limitations
+- key terms
 
-The build generates:
+The main thread selects the entry from the current sanitized configuration and renders it below the simulation controls. The build generates `docs/SCENARIO_GUIDE.md` from the same catalogue.
 
-- `docs/LAB_WORKSHEETS.md` without answers
-- `docs/ANSWER_KEY.md` with instructor answers
-
-This prevents the in-app task, printable worksheet, and answer key from drifting apart.
+There is deliberately no independent Guided Lab selector, fixed question bank, hint system, or instructor answer key. This avoids a second state that can drift away from the actual simulation and allows instructors to create course-specific questions while preserving a common, version-controlled knowledge base.
 
 ## 12. Resource preflight
 
-The resource estimator is solver aware. It estimates:
+The resource estimator is solver aware. Before any engine allocation, it also checks single-TypedArray element limits and other non-overridable browser representation constraints. It estimates:
 
 - authoritative state
 - tree, mesh, FFT, neighbor, or ALE workspace
@@ -249,9 +245,9 @@ npm run validate:static
 The build:
 
 1. type-checks and compiles TypeScript;
-2. generates laboratory worksheets and answer key;
+2. generates the 24-scenario knowledge guide from the typed catalogue;
 3. copies public files and documentation to `dist/`;
-4. verifies HTML IDs, UI bindings, module references, documentation links, version labels, and required warnings.
+4. verifies HTML IDs, UI bindings, module references, documentation links, version labels, scenario coverage, and required warnings.
 
 GitHub Actions performs the same verification before uploading `dist/` to GitHub Pages.
 
@@ -267,4 +263,4 @@ Recommended future additions that preserve the current architecture:
 - snapshot import/export
 - localization
 
-Any new solver should add numerical invariants, deterministic tests, resource accounting, quantity metadata, guided-lab coverage, and an explicit scientific-scope section before public release.
+Any new solver should add numerical invariants, deterministic tests, resource accounting, quantity metadata, scenario-guide coverage, and an explicit scientific-scope section before public release.

@@ -1,4 +1,6 @@
 import {
+  MAX_COSMOLOGY_PARTICLES_PER_AXIS,
+  MAX_COSMOLOGY_PM_GRID_SIZE,
   MESH_SCENARIOS,
   N_BODY_SCENARIOS,
   SPH_SCENARIOS,
@@ -40,7 +42,7 @@ import type {
   WorkerResponse,
   WorkerRuntimeInfo,
 } from './core/types.js';
-import { GUIDED_LABS, findGuidedLab, type GuidedLab } from './education/lessons.js';
+import { findScenarioGuide } from './education/scenarioGuides.js';
 import { HistoryChart, type HistoryMetric } from './render/historyChart.js';
 import { ParticleRenderer } from './render/renderer.js';
 
@@ -130,13 +132,8 @@ const unsafeOverrideWrap = element<HTMLElement>('unsafeOverrideWrap');
 const unsafeOverrideCheckbox = element<HTMLInputElement>('unsafeOverrideCheckbox');
 const preflightCancelButton = element<HTMLButtonElement>('preflightCancelButton');
 const preflightStartButton = element<HTMLButtonElement>('preflightStartButton');
-const guidedLabSelect = element<HTMLSelectElement>('guidedLabSelect');
-const guidedLabContent = element<HTMLDivElement>('guidedLabContent');
-const labVariantButtons = element<HTMLDivElement>('labVariantButtons');
-const labQuestions = element<HTMLDivElement>('labQuestions');
-const labMeta = element<HTMLElement>('labMeta');
-const loadLabButton = element<HTMLButtonElement>('loadLabButton');
-const exportReportButton = element<HTMLButtonElement>('exportReportButton');
+const scenarioGuideContent = element<HTMLDivElement>('scenarioGuideContent');
+const scenarioGuideMeta = element<HTMLElement>('scenarioGuideMeta');
 const scenarioMetrics = element<HTMLDivElement>('scenarioMetrics');
 
 const renderer = new ParticleRenderer(
@@ -155,7 +152,6 @@ let lastFrame: SimulationFrame | null = null;
 let lastDiagnostics: DiagnosticsSnapshot | null = null;
 let workerRuntime: WorkerRuntimeInfo | null = null;
 let history: DiagnosticsSnapshot[] = [];
-let selectedLabId = GUIDED_LABS[0]?.id ?? 'orbit-integrators';
 let initialized = false;
 let running = false;
 let busy = false;
@@ -229,8 +225,8 @@ function commonFields(config: SimulationConfig): string {
   if (config.engine === 'mesh') {
     countField = field('cell数', 'cellCount', config.cellCount, { min: 32, max: 2048, step: 16 });
   } else if (config.engine === 'nbody' && config.scenario === 'cosmology') {
-    countField = field('粒子格子 n / axis', 'cosmologyParticlesPerAxis', config.cosmologyParticlesPerAxis, { min: 8, max: 96, step: 1, title: `総粒子数=${config.cosmologyParticlesPerAxis ** 3}` }) +
-      `<div class="computed-field"><span>総粒子数</span><strong>${config.cosmologyParticlesPerAxis}<sup>3</sup> = ${(config.cosmologyParticlesPerAxis ** 3).toLocaleString()}</strong></div>`;
+    countField = field('粒子格子 n / axis', 'cosmologyParticlesPerAxis', config.cosmologyParticlesPerAxis, { min: 8, max: MAX_COSMOLOGY_PARTICLES_PER_AXIS, step: 1, title: `総粒子数=${config.cosmologyParticlesPerAxis ** 3}` }) +
+      `<div class="computed-field"><span>総粒子数</span><strong>${config.cosmologyParticlesPerAxis}<sup>3</sup> = ${(config.cosmologyParticlesPerAxis ** 3).toLocaleString()}</strong><small>入力は2048³まで可能です。実行可否はRAM・時間・ブラウザ配列上限を開始前に判定します。</small></div>`;
   } else {
     countField = field('粒子数', 'particleCount', config.particleCount, { min: config.engine === 'nbody' ? 2 : 64, max: config.engine === 'nbody' ? 200000 : 60000, step: 1 });
   }
@@ -281,7 +277,7 @@ function nbodyFields(config: NBodyConfig): string {
       field('power amplitude scale', 'powerSpectrumAmplitudeScale', config.powerSpectrumAmplitudeScale, { min: 0.05, max: 5, step: 0.05 }) +
       selectField('PM mesh mode', 'pmGridMode', option('auto', 'auto', config.pmGridMode === 'auto') + option('manual', 'manual', config.pmGridMode === 'manual')) +
       selectField('auto policy', 'pmGridPolicy', option('speed', 'Speed: floor power-of-two', config.pmGridPolicy === 'speed') + option('balanced', 'Balanced: nearest', config.pmGridPolicy === 'balanced') + option('resolution', 'Resolution: ceil', config.pmGridPolicy === 'resolution'), false, config.pmGridMode !== 'auto') +
-      field('PM mesh / axis', 'pmGridSize', config.pmGridSize, { min: 8, max: 128, step: 8, disabled: config.pmGridMode === 'auto' }) +
+      field('PM mesh / axis', 'pmGridSize', config.pmGridSize, { min: 8, max: MAX_COSMOLOGY_PM_GRID_SIZE, step: 8, disabled: config.pmGridMode === 'auto' }) +
       field('H0', 'cosmology.H0', config.cosmology.H0, { min: 20, max: 120, step: 0.1, unit: 'km/s/Mpc', advanced: true }) +
       field('Ωm', 'cosmology.omegaM', config.cosmology.omegaM, { min: 0.01, max: 3, step: 0.001, advanced: true }) +
       field('ΩΛ', 'cosmology.omegaLambda', config.cosmology.omegaLambda, { min: 0, max: 3, step: 0.001, advanced: true }) +
@@ -536,36 +532,20 @@ function renderColorOptions(frame: SimulationFrame | null): void {
   colorChannelSelect.innerHTML = channels.map((channel) => option(channel, frame?.metadata.scalarLabels[channel] ?? COLOR_FALLBACK[channel], channel === visualization.colorChannel)).join('');
 }
 
-function renderGuidedLab(): void {
-  guidedLabSelect.innerHTML = GUIDED_LABS.map((lab) => option(lab.id, `${lab.category}｜${lab.title}`, lab.id === selectedLabId)).join('');
-  const lab = findGuidedLab(selectedLabId);
-  labMeta.textContent = `${lab.level} · 約${lab.estimatedMinutes}分`;
-  guidedLabContent.innerHTML = `
-    <h3>${escapeHtml(lab.title)}</h3>
-    <p class="lab-objective"><strong>到達目標：</strong>${escapeHtml(lab.objective)}</p>
-    <div class="lab-columns">
-      <div><h4>背景</h4><ul>${lab.background.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>
-      <div><h4>観察項目</h4><ul>${lab.observationChecklist.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>
+function renderScenarioGuide(): void {
+  const guide = findScenarioGuide(currentConfig);
+  scenarioGuideMeta.textContent = guide.category;
+  const list = (items: string[]) => `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+  scenarioGuideContent.innerHTML = `
+    <p class="scenario-guide-lead">${escapeHtml(guide.summary)}</p>
+    <div class="scenario-guide-grid">
+      <section><h3>基礎知識</h3>${list(guide.foundations)}</section>
+      <section><h3>数値計算</h3>${list(guide.numerics)}</section>
+      <section><h3>何を見るか</h3>${list(guide.observations)}</section>
+      <section><h3>結果の読み方</h3>${list(guide.interpretation)}</section>
     </div>
-    <h4>手順</h4><ol>${lab.procedure.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ol>
-    <details class="limitations"><summary>適用範囲・限界</summary><ul>${lab.limitations.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></details>`;
-  labVariantButtons.innerHTML = lab.variants.map((variant) => `<button type="button" class="button lab-variant" data-variant="${escapeHtml(variant.id)}" title="${escapeHtml(variant.description)}">${escapeHtml(variant.label)}</button>`).join('');
-  labQuestions.innerHTML = lab.questions.map((question, index) => `
-    <article class="lab-question"><strong>問${index + 1}. ${escapeHtml(question.prompt)}</strong>
-      <details><summary>ヒント</summary><p>${escapeHtml(question.hint)}</p></details>
-      <details><summary>解答例</summary><p>${escapeHtml(question.answer)}</p></details>
-      <textarea data-question="${index}" rows="3" placeholder="自分の観察・考察を記録"></textarea>
-    </article>`).join('');
-  labVariantButtons.querySelectorAll<HTMLButtonElement>('[data-variant]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const variant = lab.variants.find((item) => item.id === button.dataset.variant);
-      if (!variant) return;
-      currentConfig = sanitizeConfig(variant.apply(currentConfig));
-      markDirty();
-      renderAllControls();
-      simulationStatus.textContent = `variant「${variant.label}」を反映しました。初期条件を再生成してください。`;
-    });
-  });
+    <div class="scenario-guide-terms">${guide.keyTerms.map((term) => `<span>${escapeHtml(term)}</span>`).join('')}</div>
+    <details class="limitations"><summary>この計算で分からないこと・適用限界</summary>${list(guide.limitations)}</details>`;
 }
 
 function renderConceptAndGuide(): void {
@@ -574,7 +554,7 @@ function renderConceptAndGuide(): void {
       ? '密度色はCICでmeshへ割り当てたconfiguration-space密度を粒子位置へ再補間した量です。phase-space densityではありません。'
       : 'Direct/Barnes–Hutでは密度推定を行わないため、密度色は利用できません。';
     let special = '';
-    if (currentConfig.scenario === 'cosmology') special = '<p><strong>周期box：</strong>表示するのは基本box 1個だけです。境界を越えた粒子は反対側へwrapし、隣接boxの複製は描画しません。PM重力場自体は周期的です。</p><p><strong>粒子数：</strong>入力nに対してN=n³です。auto meshはnを2のべき乗へ丸め、Speed/Balance/Resolution方針で選びます。</p>';
+    if (currentConfig.scenario === 'cosmology') special = '<p><strong>周期box：</strong>表示するのは基本box 1個だけです。境界を越えた粒子は反対側へwrapし、隣接boxの複製は描画しません。PM重力場自体は周期的です。</p><p><strong>粒子数：</strong>入力nに対してN=n³です。8≤n≤2048を設定でき、auto meshはnを2のべき乗へ丸めてSpeed/Balanced/Resolution方針で選びます。巨大設定は資源またはブラウザ配列上限により開始を禁止します。</p>';
     if (currentConfig.scenario === 'galaxy-encounter') special = '<p><strong>終了条件：</strong>指定時刻または最大stepです。核が重なってもcollisionless粒子は通過するため、接触時に停止しません。核間距離と最小距離を見ます。</p>';
     if (currentConfig.scenario === 'planetesimal-ring') special = `<p><strong>終了条件：</strong>r=1の基準軌道を${currentConfig.ringOrbitCount}周、または最大stepです。合体で質量と線形運動量を保存し、運動エネルギーは散逸します。</p>`;
     conceptText.innerHTML = `<p><strong>数値粒子：</strong>各点は実際に時間発展させるmacro-particleで、複数粒子をまとめたplot記号ではありません。宇宙論では連続phase-space sheetのsample、星団・銀河では多数の実天体を代表する粒子です。</p>${special}<p><strong>solver：</strong>${escapeHtml(resourceEstimate.complexityLabel)}。softening、dt、tree/mesh分解能は物理分解能とは別の数値パラメータです。</p>`;
@@ -602,7 +582,7 @@ function renderAllControls(): void {
   renderVisualizationControls();
   updateResourcePanel();
   renderConceptAndGuide();
-  renderGuidedLab();
+  renderScenarioGuide();
 }
 
 function markDirty(): void {
@@ -644,6 +624,12 @@ function requestNextBatch(): void {
 function initializeNow(): void {
   currentConfig = sanitizeConfig(currentConfig);
   syncRuntime();
+  resourceEstimate = estimateResources(currentConfig, runtimeConfig, hardwareProfile, visualization);
+  if (resourceEstimate.hardLimitExceeded) {
+    simulationStatus.textContent = resourceEstimate.riskMessage;
+    simulationStateDot.className = 'state-dot is-error';
+    return;
+  }
   dirty = false;
   initialized = false;
   busy = true;
@@ -671,9 +657,12 @@ function showPreflight(after: 'none' | 'play' | 'step' = 'none'): void {
   ];
   preflightBreakdown.innerHTML = rows.map(([label, bytes]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(formatBytes(bytes))}</dd></div>`).join('');
   preflightWarnings.innerHTML = `<ul>${resourceEstimate.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>`;
-  unsafeOverrideWrap.hidden = resourceEstimate.risk !== 'blocked';
+  unsafeOverrideWrap.hidden = resourceEstimate.risk !== 'blocked' || resourceEstimate.hardLimitExceeded;
   unsafeOverrideCheckbox.checked = false;
   preflightStartButton.disabled = resourceEstimate.risk === 'blocked';
+  if (resourceEstimate.hardLimitExceeded) {
+    preflightWarnings.insertAdjacentHTML('afterbegin', '<p class="hard-block-warning"><strong>解除不可：</strong>この条件はブラウザの配列表現上限を超えるため、RAM容量に関係なく実行できません。nまたはPM meshを下げてください。</p>');
+  }
   preflightDialog.showModal();
 }
 
@@ -803,11 +792,6 @@ function exportCsv(): void {
   downloadBlob(`cosmic-web-simulator-${currentConfig.engine}-${currentConfig.scenario}.csv`, [headers.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
 }
 
-function reportMarkdown(lab: GuidedLab): string {
-  const answers = Array.from(labQuestions.querySelectorAll<HTMLTextAreaElement>('textarea')).map((area, index) => `### 問${index + 1}\n\n${area.value.trim() || '（未記入）'}`).join('\n\n');
-  return `# Cosmic Web Simulator 実験記録\n\n- Version: v1.0.0\n- 実験: ${lab.title}\n- Category: ${lab.category}\n- 実施日時: ${new Date().toLocaleString('ja-JP')}\n\n## 到達目標\n\n${lab.objective}\n\n## 設定\n\n\`\`\`json\n${JSON.stringify(currentConfig, null, 2)}\n\`\`\`\n\n## 最終診断\n\n\`\`\`json\n${JSON.stringify(lastDiagnostics, null, 2)}\n\`\`\`\n\n## 観察メモ\n\n- \n\n## 設問への回答\n\n${answers}\n\n## 数値的限界・改善案\n\n- \n`;
-}
-
 initializeButton.addEventListener('click', () => showPreflight('none'));
 playButton.addEventListener('click', () => {
   if (running) { setRunning(false); return; }
@@ -830,12 +814,13 @@ resetButton.addEventListener('click', () => {
 });
 preflightCancelButton.addEventListener('click', () => { pendingAfterInit = 'none'; preflightDialog.close(); });
 preflightStartButton.addEventListener('click', () => {
+  if (resourceEstimate.hardLimitExceeded) return;
   if (resourceEstimate.risk === 'blocked' && !unsafeOverrideCheckbox.checked) return;
   runtimeConfig.unsafeMemoryOverride = unsafeOverrideCheckbox.checked;
   preflightDialog.close();
   initializeNow();
 });
-unsafeOverrideCheckbox.addEventListener('change', () => { preflightStartButton.disabled = resourceEstimate.risk === 'blocked' && !unsafeOverrideCheckbox.checked; });
+unsafeOverrideCheckbox.addEventListener('change', () => { preflightStartButton.disabled = resourceEstimate.hardLimitExceeded || (resourceEstimate.risk === 'blocked' && !unsafeOverrideCheckbox.checked); });
 advancedToggle.addEventListener('change', () => { advanced = advancedToggle.checked; renderConfigForm(); });
 document.querySelectorAll<HTMLButtonElement>('.engine-tab[data-engine]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -888,26 +873,12 @@ trailInput.addEventListener('input', updateVisualizationFromControls);
 cameraResetButton.addEventListener('click', () => renderer.resetCamera());
 historyMetricSelect.addEventListener('change', () => historyChart.setMetric(historyMetricSelect.value as HistoryMetric));
 
-guidedLabSelect.addEventListener('change', () => { selectedLabId = guidedLabSelect.value; renderGuidedLab(); });
-loadLabButton.addEventListener('click', () => {
-  const lab = findGuidedLab(selectedLabId);
-  currentConfig = sanitizeConfig(lab.createConfig());
-  visualization = sanitizeVisualizationConfig({ ...defaultVisualizationConfig(), ...(lab.visualization ?? {}) });
-  markDirty();
-  renderAllControls();
-  simulationStatus.textContent = `guided lab「${lab.title}」の推奨設定を読み込みました。`;
-});
-exportReportButton.addEventListener('click', () => {
-  const lab = findGuidedLab(selectedLabId);
-  downloadBlob(`cws-lab-${lab.id}.md`, reportMarkdown(lab), 'text/markdown;charset=utf-8');
-});
-
-exportConfigButton.addEventListener('click', () => downloadBlob('cosmic-web-simulator-config.json', JSON.stringify({ version: '1.0.0', config: currentConfig, visualization }, null, 2), 'application/json'));
+exportConfigButton.addEventListener('click', () => downloadBlob('cosmic-web-simulator-config.json', JSON.stringify({ version: '1.0.1', config: currentConfig, visualization }, null, 2), 'application/json'));
 exportCsvButton.addEventListener('click', exportCsv);
 exportPngButton.addEventListener('click', () => renderer.exportPng(`cws-${currentConfig.engine}-${currentConfig.scenario}.png`));
 shareLinkButton.addEventListener('click', async () => {
   const url = new URL(window.location.href);
-  url.hash = `config=${encodePayload({ config: currentConfig, visualization, lab: selectedLabId })}`;
+  url.hash = `config=${encodePayload({ config: currentConfig, visualization })}`;
   try { await navigator.clipboard.writeText(url.toString()); simulationStatus.textContent = '共有URLをクリップボードへコピーしました。'; }
   catch { window.prompt('共有URL', url.toString()); }
 });
@@ -915,11 +886,10 @@ importConfigInput.addEventListener('change', async () => {
   const file = importConfigInput.files?.[0];
   if (!file) return;
   try {
-    const parsed = JSON.parse(await file.text()) as { config?: SimulationConfig; visualization?: Partial<VisualizationConfig>; lab?: string } | SimulationConfig;
+    const parsed = JSON.parse(await file.text()) as { config?: SimulationConfig; visualization?: Partial<VisualizationConfig> } | SimulationConfig;
     const candidate = 'config' in parsed && parsed.config ? parsed.config : parsed as SimulationConfig;
     currentConfig = sanitizeConfig(candidate);
     if ('visualization' in parsed && parsed.visualization) visualization = sanitizeVisualizationConfig(parsed.visualization, visualization);
-    if ('lab' in parsed && typeof parsed.lab === 'string') selectedLabId = parsed.lab;
     markDirty();
     renderAllControls();
   } catch (error) {
@@ -931,10 +901,9 @@ function loadFromHash(): void {
   const match = window.location.hash.match(/^#config=(.+)$/);
   if (!match?.[1]) return;
   try {
-    const parsed = decodePayload(match[1]) as { config: SimulationConfig; visualization?: Partial<VisualizationConfig>; lab?: string };
+    const parsed = decodePayload(match[1]) as { config: SimulationConfig; visualization?: Partial<VisualizationConfig> };
     currentConfig = sanitizeConfig(parsed.config);
     if (parsed.visualization) visualization = sanitizeVisualizationConfig(parsed.visualization);
-    if (parsed.lab) selectedLabId = parsed.lab;
   } catch (error) {
     console.warn('共有URLの設定を読み込めませんでした。', error);
   }
@@ -951,5 +920,4 @@ document.addEventListener('visibilitychange', () => {
 loadFromHash();
 runtimeConfig = defaultRuntimeConfig(hardwareProfile, currentConfig);
 renderAllControls();
-renderGuidedLab();
 updateResourcePanel();
