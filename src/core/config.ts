@@ -36,6 +36,42 @@ export function defaultVisualizationConfig(): VisualizationConfig {
     showBox: true,
     showAxes: true,
     backgroundTrail: 0,
+    renderParticleLimit: 30000,
+  };
+}
+
+export function sanitizeVisualizationConfig(
+  candidate: Partial<VisualizationConfig>,
+  fallback: VisualizationConfig = defaultVisualizationConfig(),
+): VisualizationConfig {
+  const viewModes: VisualizationConfig['viewMode'][] = ['perspective', 'orthographic', 'xy', 'xz', 'yz'];
+  const colorChannels: VisualizationConfig['colorChannel'][] = [
+    'speed',
+    'mass',
+    'density',
+    'internalEnergy',
+    'type',
+  ];
+  const pointSize = Number.isFinite(candidate.pointSize) ? Number(candidate.pointSize) : fallback.pointSize;
+  const backgroundTrail = Number.isFinite(candidate.backgroundTrail)
+    ? Number(candidate.backgroundTrail)
+    : fallback.backgroundTrail;
+  const renderParticleLimit = Number.isFinite(candidate.renderParticleLimit)
+    ? Number(candidate.renderParticleLimit)
+    : fallback.renderParticleLimit;
+
+  return {
+    viewMode: viewModes.includes(candidate.viewMode as VisualizationConfig['viewMode'])
+      ? (candidate.viewMode as VisualizationConfig['viewMode'])
+      : fallback.viewMode,
+    colorChannel: colorChannels.includes(candidate.colorChannel as VisualizationConfig['colorChannel'])
+      ? (candidate.colorChannel as VisualizationConfig['colorChannel'])
+      : fallback.colorChannel,
+    pointSize: Math.max(1, Math.min(7, pointSize)),
+    showBox: typeof candidate.showBox === 'boolean' ? candidate.showBox : fallback.showBox,
+    showAxes: typeof candidate.showAxes === 'boolean' ? candidate.showAxes : fallback.showAxes,
+    backgroundTrail: Math.max(0, Math.min(0.93, backgroundTrail)),
+    renderParticleLimit: Math.max(500, Math.min(100000, Math.round(renderParticleLimit))),
   };
 }
 
@@ -52,6 +88,7 @@ export function getDefaultNBodyConfig(
     timeStep: 0.004,
     seed: 42,
     boundary: 'open',
+    computeWorkers: 0,
     stepsPerFrame: 2,
     maxSteps: 200000,
     gravityLaw: 'newton-3d',
@@ -61,6 +98,7 @@ export function getDefaultNBodyConfig(
     adaptiveTimeStep: false,
     timeStepEta: 0.025,
     openingAngle: 0.65,
+    pmGridSize: dimension === 3 ? 32 : 128,
     regime: 'collisionless',
     contactModel: 'none',
     collisionRadius: 0.015,
@@ -133,7 +171,9 @@ export function getDefaultNBodyConfig(
         boxSize: 50,
         timeStep: 0.001,
         boundary: 'periodic',
-        solver: 'direct',
+        gravityLaw: dimension === 3 ? 'newton-3d' : 'poisson-2d-log',
+        solver: 'particle-mesh',
+        pmGridSize: dimension === 3 ? 32 : 128,
         softening: dimension === 3 ? 0.8 : 0.35,
         regime: 'collisionless',
         initialRedshift: 19,
@@ -157,6 +197,7 @@ export function getDefaultSphConfig(
     timeStep: 0.001,
     seed: 42,
     boundary: 'reflecting',
+    computeWorkers: 0,
     stepsPerFrame: 1,
     maxSteps: 200000,
     gamma: 5 / 3,
@@ -224,9 +265,14 @@ export function cloneConfig<T extends SimulationConfig>(config: T): T {
 
 export function sanitizeConfig(config: SimulationConfig): SimulationConfig {
   const cloned = cloneConfig(config);
-  cloned.particleCount = Math.max(2, Math.min(30000, Math.round(cloned.particleCount)));
+  const maximumParticles = cloned.engine === 'nbody' ? 100000 : 50000;
+  cloned.particleCount = Math.max(2, Math.min(maximumParticles, Math.round(cloned.particleCount)));
   cloned.boxSize = Math.max(1e-3, cloned.boxSize);
   cloned.timeStep = Math.max(1e-7, cloned.timeStep);
+  cloned.computeWorkers = Math.max(
+    0,
+    Math.min(16, Math.round(Number.isFinite(cloned.computeWorkers) ? cloned.computeWorkers : 0)),
+  );
   cloned.stepsPerFrame = Math.max(1, Math.min(100, Math.round(cloned.stepsPerFrame)));
   cloned.maxSteps = Math.max(1, Math.round(cloned.maxSteps));
   cloned.seed = Math.round(cloned.seed);
@@ -239,12 +285,22 @@ export function sanitizeConfig(config: SimulationConfig): SimulationConfig {
       Math.min(1, Number.isFinite(cloned.timeStepEta) ? cloned.timeStepEta : 0.025),
     );
     cloned.openingAngle = Math.max(0.1, Math.min(2, cloned.openingAngle));
+    const maximumPmGrid = cloned.dimension === 3 ? 64 : 256;
+    const requestedPmGrid = Math.max(8, Math.min(maximumPmGrid, Math.round(cloned.pmGridSize || 32)));
+    const exponent = Math.round(Math.log2(requestedPmGrid));
+    cloned.pmGridSize = Math.max(8, Math.min(maximumPmGrid, 2 ** exponent));
     cloned.collisionRadius = Math.max(0, cloned.collisionRadius);
     cloned.initialRedshift = Math.max(cloned.finalRedshift + 1e-6, cloned.initialRedshift);
     cloned.finalRedshift = Math.max(-0.99, cloned.finalRedshift);
     cloned.cosmologyModeCount = Math.max(1, Math.min(256, Math.round(cloned.cosmologyModeCount)));
     if (cloned.dimension === 3 && cloned.gravityLaw === 'poisson-2d-log') cloned.gravityLaw = 'newton-3d';
-    if (cloned.boundary === 'periodic' || cloned.regime === 'collisional') cloned.solver = 'direct';
+    if (cloned.regime === 'collisional') cloned.solver = 'direct';
+    if (cloned.solver === 'barnes-hut' && cloned.boundary !== 'open') cloned.solver = 'direct';
+    const particleMeshCompatible =
+      cloned.boundary === 'periodic' &&
+      ((cloned.dimension === 3 && cloned.gravityLaw === 'newton-3d') ||
+        (cloned.dimension === 2 && cloned.gravityLaw === 'poisson-2d-log'));
+    if (cloned.solver === 'particle-mesh' && !particleMeshCompatible) cloned.solver = 'direct';
   } else {
     cloned.gamma = Math.max(1.01, cloned.gamma);
     cloned.smoothingLength = Math.max(0, cloned.smoothingLength);

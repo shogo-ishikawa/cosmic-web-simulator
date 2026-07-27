@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+title: Cosmic Web Simulator
+message: "Please cite this software by title, version, and repository URL."
+type: software
+authors:
+  - family-names: Ishikawa
+    given-names: Shogo
+version: 0.2.0
+date-released: 2026-07-27
+license: MIT
+abstract: >-
+  Browser-local educational software for interactive 2D/3D gravity N-body,
+  periodic FFT Particle-Mesh, and SPH hydrodynamics simulations.
+keywords:
+  - computational astrophysics
+  - N-body simulation
+  - particle-mesh
+  - SPH
+  - cosmology
+  - education

@@ -316,15 +316,17 @@ export class ParticleRenderer {
     this.drawAxes();
     const frame = this.frame;
     const halfBox = Math.max(frame.boxSize / 2, 1e-12);
-    this.projectedParticles = new Array<ProjectedParticle>(frame.count);
-    for (let i = 0; i < frame.count; i += 1) {
+    const renderLimit = Math.max(100, Math.round(this.visualization.renderParticleLimit));
+    const renderStride = Math.max(1, Math.ceil(frame.count / renderLimit));
+    this.projectedParticles = [];
+    for (let i = 0; i < frame.count; i += renderStride) {
       const offset = 3 * i;
       const point = this.project(
         (frame.positions[offset] ?? 0) / halfBox,
         (frame.positions[offset + 1] ?? 0) / halfBox,
         frame.dimension === 3 ? (frame.positions[offset + 2] ?? 0) / halfBox : 0,
       );
-      this.projectedParticles[i] = { index: i, ...point };
+      this.projectedParticles.push({ index: i, ...point });
     }
     this.projectedParticles.sort((a, b) => a.depth - b.depth);
     const range = this.scalarRange(frame, this.visualization.colorChannel);
@@ -395,7 +397,7 @@ export class ParticleRenderer {
     this.tooltip.hidden = false;
   }
 
-  public exportPng(filename = 'astrosim-lab.png'): void {
+  public exportPng(filename = 'cosmic-web-simulator.png'): void {
     this.canvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);

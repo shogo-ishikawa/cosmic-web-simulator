@@ -2,8 +2,10 @@ import type { DiagnosticsSnapshot } from '../core/types.js';
 
 export type HistoryMetric =
   | 'relativeEnergyError'
+  | 'relativeMassError'
   | 'totalEnergy'
   | 'maximumDensity'
+  | 'densityContrastRms'
   | 'computeMilliseconds'
   | 'particleCount';
 
@@ -14,8 +16,10 @@ interface HistoryPoint {
 
 const METRIC_LABELS: Record<HistoryMetric, string> = {
   relativeEnergyError: '相対エネルギー誤差',
+  relativeMassError: '相対質量誤差',
   totalEnergy: '全エネルギー',
   maximumDensity: '最大密度',
+  densityContrastRms: '密度contrast RMS',
   computeMilliseconds: '計算時間 / batch [ms]',
   particleCount: '粒子数',
 };

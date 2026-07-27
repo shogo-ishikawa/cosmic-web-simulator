@@ -2,6 +2,7 @@
 
 import { sanitizeConfig } from '../core/config.js';
 import type {
+  RuntimeConfig,
   SimulationConfig,
   SimulationEngine,
   WorkerErrorMessage,
@@ -10,13 +11,46 @@ import type {
 } from '../core/types.js';
 import { NBodyEngine } from '../nbody/engine.js';
 import { SphEngine } from '../sph/engine.js';
+import { ParallelComputeBackend } from './parallelCompute.js';
 
 const workerScope = self as DedicatedWorkerGlobalScope;
 let engine: SimulationEngine | null = null;
 let currentConfig: SimulationConfig | null = null;
+let currentRuntime: RuntimeConfig | null = null;
 
-function createEngine(config: SimulationConfig): SimulationEngine {
-  return config.engine === 'nbody' ? new NBodyEngine(config) : new SphEngine(config);
+function createEngine(config: SimulationConfig, runtime: RuntimeConfig): SimulationEngine {
+  // The radix-2 FFT Particle–Mesh path currently runs inside the coordinator Worker.
+  // Avoid allocating idle helper Workers and report the real execution width.
+  const computeWorkers =
+    config.engine === 'nbody' && config.solver === 'particle-mesh'
+      ? 1
+      : runtime.requestedComputeWorkers;
+  const backend = new ParallelComputeBackend(computeWorkers);
+  return config.engine === 'nbody' ? new NBodyEngine(config, backend) : new SphEngine(config, backend);
+}
+
+function runtimeInfo() {
+  if (!engine || !currentRuntime) {
+    return {
+      logicalProcessors: Math.max(1, navigator.hardwareConcurrency || 1),
+      requestedComputeWorkers: 1,
+      activeComputeWorkers: 1,
+      totalWebWorkers: 1,
+      executionMode: 'single coordinator Worker',
+      sharedMemory: false,
+      fallbackReason: null,
+    };
+  }
+  const info = engine.getRuntimeInfo();
+  return {
+    logicalProcessors: Math.max(1, navigator.hardwareConcurrency || 1),
+    requestedComputeWorkers: currentRuntime.requestedComputeWorkers,
+    activeComputeWorkers: info.activeComputeWorkers,
+    totalWebWorkers: info.activeComputeWorkers > 1 ? info.activeComputeWorkers + 1 : 1,
+    executionMode: info.executionMode,
+    sharedMemory: false,
+    fallbackReason: info.fallbackReason,
+  };
 }
 
 function postFrame(computeMilliseconds = 0): void {
@@ -27,6 +61,7 @@ function postFrame(computeMilliseconds = 0): void {
     frame,
     diagnostics: engine.getDiagnostics(computeMilliseconds),
     config: structuredClone(currentConfig),
+    runtime: runtimeInfo(),
   };
   workerScope.postMessage(message, [
     frame.positions.buffer as ArrayBuffer,
@@ -38,44 +73,63 @@ function postFrame(computeMilliseconds = 0): void {
   ]);
 }
 
-function initialize(config: SimulationConfig): void {
+async function initialize(config: SimulationConfig, runtime: RuntimeConfig): Promise<void> {
+  engine?.dispose?.();
   currentConfig = sanitizeConfig(config);
-  engine = createEngine(currentConfig);
-  engine.initialize();
+  currentRuntime = {
+    requestedComputeWorkers: Math.max(1, Math.round(runtime.requestedComputeWorkers || 1)),
+    systemMemoryGiB: runtime.systemMemoryGiB,
+    memorySource: runtime.memorySource,
+    unsafeMemoryOverride: Boolean(runtime.unsafeMemoryOverride),
+  };
+  engine = createEngine(currentConfig, currentRuntime);
+  await engine.initialize();
   currentConfig.particleCount = engine.config.particleCount;
   postFrame(0);
 }
 
-workerScope.onmessage = (event: MessageEvent<WorkerRequest>) => {
-  try {
-    const request = event.data;
-    switch (request.type) {
-      case 'init':
-        initialize(request.config);
-        break;
-      case 'update-config':
-        initialize(request.config);
-        break;
-      case 'reset':
-        if (currentConfig) initialize(currentConfig);
-        break;
-      case 'step': {
-        if (!engine) throw new Error('Simulation engine has not been initialized.');
-        const start = performance.now();
-        const steps = Math.max(1, Math.min(200, Math.round(request.steps)));
-        for (let i = 0; i < steps; i += 1) {
-          if (engine.step() <= 0) break;
-        }
-        postFrame(performance.now() - start);
-        break;
+async function handleRequest(request: WorkerRequest): Promise<void> {
+  switch (request.type) {
+    case 'init':
+      await initialize(request.config, request.runtime);
+      break;
+    case 'update-config':
+      await initialize(request.config, request.runtime);
+      break;
+    case 'reset':
+      if (currentConfig && currentRuntime) await initialize(currentConfig, currentRuntime);
+      break;
+    case 'step': {
+      if (!engine) throw new Error('Simulation engine has not been initialized.');
+      const start = performance.now();
+      const steps = Math.max(1, Math.min(200, Math.round(request.steps)));
+      for (let i = 0; i < steps; i += 1) {
+        if ((await engine.step()) <= 0) break;
       }
+      postFrame(performance.now() - start);
+      break;
     }
-  } catch (error) {
-    const base: WorkerErrorMessage = {
-      type: 'error',
-      message: error instanceof Error ? error.message : String(error),
-    };
-    if (error instanceof Error && error.stack) base.stack = error.stack;
-    workerScope.postMessage(base);
+    case 'dispose':
+      engine?.dispose?.();
+      engine = null;
+      currentConfig = null;
+      currentRuntime = null;
+      break;
   }
+}
+
+function postError(error: unknown): void {
+  const base: WorkerErrorMessage = {
+    type: 'error',
+    message: error instanceof Error ? error.message : String(error),
+  };
+  if (error instanceof Error && error.stack) base.stack = error.stack;
+  workerScope.postMessage(base);
+}
+
+let requestQueue = Promise.resolve();
+workerScope.onmessage = (event: MessageEvent<WorkerRequest>) => {
+  requestQueue = requestQueue.then(() => handleRequest(event.data)).catch((error) => {
+    postError(error);
+  });
 };

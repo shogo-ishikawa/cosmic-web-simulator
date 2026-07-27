@@ -40,5 +40,5 @@ const server = createServer((request, response) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`AstroSim Lab: http://127.0.0.1:${port}`);
+  console.log(`Cosmic Web Simulator: http://127.0.0.1:${port}`);
 });

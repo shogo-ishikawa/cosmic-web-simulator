@@ -15,6 +15,59 @@ export interface ForceResult {
   maximumAcceleration: number;
 }
 
+/**
+ * Computes a disjoint range of the upper-triangular pair matrix. The returned
+ * array has the full particle length so partial results can be reduced without
+ * atomics or shared memory.
+ */
+export function computeDirectGravityPairRange(
+  positions: Float64Array,
+  masses: Float64Array,
+  count: number,
+  options: DirectGravityOptions,
+  startI: number,
+  endI: number,
+): Float64Array {
+  const accelerations = new Float64Array(3 * count);
+  const eps2 = options.softening * options.softening;
+  const periodic = options.boundary === 'periodic';
+  const dimension = options.dimension;
+  const start = Math.max(0, Math.min(count, Math.round(startI)));
+  const end = Math.max(start, Math.min(count, Math.round(endI)));
+
+  for (let i = start; i < end; i += 1) {
+    const io = 3 * i;
+    const mi = masses[i] ?? 0;
+    for (let j = i + 1; j < count; j += 1) {
+      const jo = 3 * j;
+      const mj = masses[j] ?? 0;
+      let dx = (positions[jo] ?? 0) - (positions[io] ?? 0);
+      let dy = (positions[jo + 1] ?? 0) - (positions[io + 1] ?? 0);
+      let dz = dimension === 3 ? (positions[jo + 2] ?? 0) - (positions[io + 2] ?? 0) : 0;
+      if (periodic) {
+        dx = minimumImage(dx, options.boxSize);
+        dy = minimumImage(dy, options.boxSize);
+        if (dimension === 3) dz = minimumImage(dz, options.boxSize);
+      }
+
+      const r2 = dx * dx + dy * dy + dz * dz + eps2;
+      if (r2 <= 0) continue;
+      const factor =
+        options.gravityLaw === 'poisson-2d-log'
+          ? options.gravityConstant / r2
+          : options.gravityConstant / (r2 * Math.sqrt(r2));
+
+      accelerations[io] = (accelerations[io] ?? 0) + factor * mj * dx;
+      accelerations[io + 1] = (accelerations[io + 1] ?? 0) + factor * mj * dy;
+      accelerations[io + 2] = (accelerations[io + 2] ?? 0) + factor * mj * dz;
+      accelerations[jo] = (accelerations[jo] ?? 0) - factor * mi * dx;
+      accelerations[jo + 1] = (accelerations[jo + 1] ?? 0) - factor * mi * dy;
+      accelerations[jo + 2] = (accelerations[jo + 2] ?? 0) - factor * mi * dz;
+    }
+  }
+  return accelerations;
+}
+
 export function computeDirectGravity(
   positions: Float64Array,
   masses: Float64Array,

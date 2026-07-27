@@ -1,9 +1,10 @@
+import { type ComputeBackend, SerialComputeBackend } from '../core/compute.js';
 import { expansionE } from '../core/cosmology.js';
 import { applyBoundary, minimumImage, vectorMagnitude } from '../core/math.js';
 import type { DiagnosticsSnapshot, NBodyConfig, SimulationEngine, SimulationFrame } from '../core/types.js';
-import { computeBarnesHutGravity } from './barnesHut.js';
-import { computeDirectGravity, computePairPotentialEnergy } from './direct.js';
+import { computePairPotentialEnergy } from './direct.js';
 import { createNBodyInitialState } from './initialConditions.js';
+import { computeParticleMeshGravity } from './particleMesh.js';
 import { NBodyState } from './state.js';
 
 export class NBodyEngine implements SimulationEngine {
@@ -16,14 +17,21 @@ export class NBodyEngine implements SimulationEngine {
   private scaleFactor = 1;
   private maximumAcceleration = 0;
   private initialTotalEnergy = Number.NaN;
+  private initialTotalMass = Number.NaN;
+  private initialCenterOfMass: [number, number, number] = [0, 0, 0];
   private lastDtUsed = 0;
   private lastTreeNodeCount = 0;
+  private particleDensity = new Float64Array(0);
+  private maximumMeshDensity = Number.NaN;
+  private densityContrastRms = Number.NaN;
+  private readonly computeBackend: ComputeBackend;
 
-  public constructor(config: NBodyConfig) {
+  public constructor(config: NBodyConfig, computeBackend: ComputeBackend = new SerialComputeBackend()) {
     this.config = config;
+    this.computeBackend = computeBackend;
   }
 
-  public initialize(): void {
+  public async initialize(): Promise<void> {
     const initial = createNBodyInitialState(this.config);
     this.state = new NBodyState(initial);
     this.config.particleCount = this.state.count;
@@ -31,6 +39,9 @@ export class NBodyEngine implements SimulationEngine {
     this.time = 0;
     this.lastDtUsed = 0;
     this.lastTreeNodeCount = 0;
+    this.particleDensity = new Float64Array(this.state.count);
+    this.maximumMeshDensity = Number.NaN;
+    this.densityContrastRms = Number.NaN;
     this.scaleFactor = this.config.scenario === 'cosmology' ? 1 / (1 + this.config.initialRedshift) : 1;
     this.canonicalMomenta = null;
 
@@ -42,8 +53,34 @@ export class NBodyEngine implements SimulationEngine {
       }
     }
 
-    this.recomputeAccelerations();
+    await this.recomputeAccelerations();
     this.initialTotalEnergy = this.computeEnergies().total;
+    const initialMassCenter = this.computeMassCenter();
+    this.initialTotalMass = initialMassCenter.totalMass;
+    this.initialCenterOfMass = initialMassCenter.centerOfMass;
+  }
+
+  private computeMassCenter(): {
+    totalMass: number;
+    centerOfMass: [number, number, number];
+  } {
+    let totalMass = 0;
+    let weightedX = 0;
+    let weightedY = 0;
+    let weightedZ = 0;
+    for (let i = 0; i < this.state.count; i += 1) {
+      const mass = this.state.masses[i] ?? 0;
+      const offset = 3 * i;
+      totalMass += mass;
+      weightedX += mass * (this.state.positions[offset] ?? 0);
+      weightedY += mass * (this.state.positions[offset + 1] ?? 0);
+      weightedZ += mass * (this.state.positions[offset + 2] ?? 0);
+    }
+    if (!(totalMass > 0)) return { totalMass, centerOfMass: [0, 0, 0] };
+    return {
+      totalMass,
+      centerOfMass: [weightedX / totalMass, weightedY / totalMass, weightedZ / totalMass],
+    };
   }
 
   private gravityOptions() {
@@ -57,9 +94,36 @@ export class NBodyEngine implements SimulationEngine {
     } as const;
   }
 
-  private recomputeAccelerations(): void {
+  private async recomputeAccelerations(): Promise<void> {
+    if (this.config.solver === 'particle-mesh') {
+      const result = computeParticleMeshGravity(
+        this.state.positions,
+        this.state.masses,
+        this.state.count,
+        {
+          dimension: this.config.dimension,
+          boxSize: this.config.boxSize,
+          gridSize: this.config.pmGridSize,
+          gravityLaw: this.config.gravityLaw,
+          gravityConstant: this.config.gravityConstant,
+        },
+        this.accelerations,
+      );
+      this.accelerations = result.accelerations;
+      this.particleDensity = result.particleDensity;
+      this.maximumAcceleration = result.maximumAcceleration;
+      this.maximumMeshDensity = result.maximumDensity;
+      this.densityContrastRms = result.densityContrastRms;
+      this.lastTreeNodeCount = 0;
+      return;
+    }
+
+    this.maximumMeshDensity = Number.NaN;
+    this.densityContrastRms = Number.NaN;
+    if (this.particleDensity.length !== this.state.count) this.particleDensity = new Float64Array(this.state.count);
+    else this.particleDensity.fill(0);
     if (this.config.solver === 'barnes-hut' && this.config.boundary === 'open') {
-      const result = computeBarnesHutGravity(this.state.positions, this.state.masses, this.state.count, {
+      const result = await this.computeBackend.computeBarnesHutGravity(this.state.positions, this.state.masses, this.state.count, {
         dimension: this.config.dimension,
         gravityLaw: this.config.gravityLaw,
         gravityConstant: this.config.gravityConstant,
@@ -72,7 +136,7 @@ export class NBodyEngine implements SimulationEngine {
       return;
     }
 
-    const result = computeDirectGravity(
+    const result = await this.computeBackend.computeDirectGravity(
       this.state.positions,
       this.state.masses,
       this.state.count,
@@ -96,7 +160,7 @@ export class NBodyEngine implements SimulationEngine {
     return Math.max(1e-8, Math.min(this.config.timeStep, criterion));
   }
 
-  private stepNewtonian(): number {
+  private async stepNewtonian(): Promise<number> {
     const dt = this.selectNewtonianTimeStep();
     const count = this.state.count;
     for (let i = 0; i < count; i += 1) {
@@ -128,7 +192,7 @@ export class NBodyEngine implements SimulationEngine {
     );
 
     if (this.config.contactModel === 'merge' && this.config.collisionRadius > 0) this.mergeContacts();
-    this.recomputeAccelerations();
+    await this.recomputeAccelerations();
 
     for (let i = 0; i < this.state.count; i += 1) {
       const offset = 3 * i;
@@ -145,7 +209,7 @@ export class NBodyEngine implements SimulationEngine {
     return dt;
   }
 
-  private stepCosmology(): number {
+  private async stepCosmology(): Promise<number> {
     const finalScaleFactor = 1 / (1 + this.config.finalRedshift);
     if (this.scaleFactor >= finalScaleFactor - 1e-12) return 0;
     const da = Math.min(this.config.timeStep, finalScaleFactor - this.scaleFactor);
@@ -181,7 +245,7 @@ export class NBodyEngine implements SimulationEngine {
       'periodic',
     );
     this.scaleFactor = a1;
-    this.recomputeAccelerations();
+    await this.recomputeAccelerations();
 
     for (let i = 0; i < this.state.count; i += 1) {
       const offset = 3 * i;
@@ -245,13 +309,21 @@ export class NBodyEngine implements SimulationEngine {
     }
   }
 
-  public step(): number {
+  public async step(): Promise<number> {
     if (this.stepCount >= this.config.maxSteps) return 0;
-    const dtUsed = this.config.scenario === 'cosmology' ? this.stepCosmology() : this.stepNewtonian();
+    const dtUsed = this.config.scenario === 'cosmology' ? await this.stepCosmology() : await this.stepNewtonian();
     if (dtUsed <= 0) return 0;
     this.stepCount += 1;
     this.lastDtUsed = dtUsed;
     return dtUsed;
+  }
+
+  public getRuntimeInfo() {
+    return this.computeBackend.getRuntimeInfo();
+  }
+
+  public dispose(): void {
+    this.computeBackend.dispose();
   }
 
   public getFrame(): SimulationFrame {
@@ -259,16 +331,20 @@ export class NBodyEngine implements SimulationEngine {
     const positions = new Float32Array(3 * count);
     const velocities = new Float32Array(3 * count);
     const masses = new Float32Array(count);
+    const density = new Float32Array(count);
     for (let i = 0; i < 3 * count; i += 1) {
       positions[i] = this.state.positions[i] ?? 0;
       velocities[i] = this.state.velocities[i] ?? 0;
     }
-    for (let i = 0; i < count; i += 1) masses[i] = this.state.masses[i] ?? 0;
+    for (let i = 0; i < count; i += 1) {
+      masses[i] = this.state.masses[i] ?? 0;
+      density[i] = this.particleDensity[i] ?? 0;
+    }
     return {
       positions,
       velocities,
       masses,
-      density: new Float32Array(count),
+      density,
       internalEnergy: new Float32Array(count),
       particleTypes: this.state.particleTypes.slice(),
       count,
@@ -288,7 +364,7 @@ export class NBodyEngine implements SimulationEngine {
       kinetic += 0.5 * (this.state.masses[i] ?? 0) * speed2;
     }
     const potential =
-      this.state.count <= 2500
+      this.config.solver !== 'particle-mesh' && this.state.count <= 2500
         ? computePairPotentialEnergy(this.state.positions, this.state.masses, this.state.count, this.gravityOptions())
         : Number.NaN;
     return { kinetic, potential, total: Number.isFinite(potential) ? kinetic + potential : Number.NaN };
@@ -302,6 +378,10 @@ export class NBodyEngine implements SimulationEngine {
     let lx = 0;
     let ly = 0;
     let lz = 0;
+    let totalMass = 0;
+    let weightedX = 0;
+    let weightedY = 0;
+    let weightedZ = 0;
     for (let i = 0; i < this.state.count; i += 1) {
       const offset = 3 * i;
       const mass = this.state.masses[i] ?? 0;
@@ -311,6 +391,10 @@ export class NBodyEngine implements SimulationEngine {
       const vx = this.state.velocities[offset] ?? 0;
       const vy = this.state.velocities[offset + 1] ?? 0;
       const vz = this.state.velocities[offset + 2] ?? 0;
+      totalMass += mass;
+      weightedX += mass * x;
+      weightedY += mass * y;
+      weightedZ += mass * z;
       px += mass * vx;
       py += mass * vy;
       pz += mass * vz;
@@ -323,7 +407,10 @@ export class NBodyEngine implements SimulationEngine {
     const redshift = cosmological ? 1 / this.scaleFactor - 1 : null;
     let note = '';
     if (cosmological) {
-      note = '有限Fourierモード、minimum-image重力、背景差し引きなしの教育用comoving toy modelです。';
+      note =
+        this.config.solver === 'particle-mesh'
+          ? `CIC + ${this.config.pmGridSize}^${this.config.dimension} periodic FFT Particle–Mesh。平均密度を差し引いた教育用comoving modelです。ICは有限Fourier modeです。`
+          : '有限Fourierモードとminimum-image重力を用いる比較用comoving toy modelです。';
     } else if (this.config.gravityLaw === 'poisson-2d-log') {
       note = '真の2次元Poisson Green関数（対数ポテンシャル）。3次元宇宙論の低コスト代替ではありません。';
     } else if (this.config.regime === 'collisional') {
@@ -337,6 +424,22 @@ export class NBodyEngine implements SimulationEngine {
     const relativeEnergyError =
       !cosmological && Number.isFinite(energies.total) && Number.isFinite(this.initialTotalEnergy) && Math.abs(this.initialTotalEnergy) > 0
         ? (energies.total - this.initialTotalEnergy) / Math.abs(this.initialTotalEnergy)
+        : Number.NaN;
+    const relativeMassError =
+      Number.isFinite(this.initialTotalMass) && Math.abs(this.initialTotalMass) > 0
+        ? (totalMass - this.initialTotalMass) / Math.abs(this.initialTotalMass)
+        : Number.NaN;
+    const currentCenterOfMass: [number, number, number] =
+      totalMass > 0
+        ? [weightedX / totalMass, weightedY / totalMass, weightedZ / totalMass]
+        : [0, 0, 0];
+    const centerOfMassDrift =
+      this.config.boundary === 'open'
+        ? vectorMagnitude(
+            currentCenterOfMass[0] - this.initialCenterOfMass[0],
+            currentCenterOfMass[1] - this.initialCenterOfMass[1],
+            currentCenterOfMass[2] - this.initialCenterOfMass[2],
+          )
         : Number.NaN;
 
     return {
@@ -352,6 +455,9 @@ export class NBodyEngine implements SimulationEngine {
       internalEnergy: 0,
       totalEnergy: energies.total,
       relativeEnergyError,
+      totalMass,
+      relativeMassError,
+      centerOfMassDrift,
       momentumMagnitude: vectorMagnitude(px, py, pz),
       angularMomentumMagnitude: vectorMagnitude(lx, ly, lz),
       virialRatio:
@@ -359,7 +465,8 @@ export class NBodyEngine implements SimulationEngine {
           ? (2 * energies.kinetic) / Math.abs(energies.potential)
           : Number.NaN,
       maximumAcceleration: this.maximumAcceleration,
-      maximumDensity: Number.NaN,
+      maximumDensity: this.maximumMeshDensity,
+      densityContrastRms: this.densityContrastRms,
       averageNeighbors: Number.NaN,
       maximumMachNumber: Number.NaN,
       scaleFactor: cosmological ? this.scaleFactor : null,

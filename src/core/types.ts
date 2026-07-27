@@ -21,10 +21,12 @@ export type SphScenario =
   | 'rotating-disk';
 
 export type GravityLaw = 'newton-3d' | 'poisson-2d-log';
-export type GravitySolver = 'direct' | 'barnes-hut';
+export type GravitySolver = 'direct' | 'barnes-hut' | 'particle-mesh';
 export type GravitationalRegime = 'collisionless' | 'collisional';
 export type ContactModel = 'none' | 'merge';
 export type CosmologyPresetKey = 'planck18' | 'wmap7' | 'open-toy' | 'closed-toy' | 'wdm-2kev';
+export type RuntimeMemorySource = 'browser' | 'manual' | 'unknown';
+export type ResourceRisk = 'low' | 'moderate' | 'high' | 'blocked';
 
 export interface CosmologyParameters {
   preset: CosmologyPresetKey;
@@ -47,6 +49,8 @@ export interface CommonConfig {
   timeStep: number;
   seed: number;
   boundary: BoundaryMode;
+  /** Number of compute workers. Zero selects the browser-aware automatic policy. */
+  computeWorkers: number;
   stepsPerFrame: number;
   maxSteps: number;
 }
@@ -61,6 +65,8 @@ export interface NBodyConfig extends CommonConfig {
   adaptiveTimeStep: boolean;
   timeStepEta: number;
   openingAngle: number;
+  /** Number of mesh cells per axis for the periodic Particle–Mesh solver. */
+  pmGridSize: number;
   regime: GravitationalRegime;
   contactModel: ContactModel;
   collisionRadius: number;
@@ -88,6 +94,49 @@ export interface SphConfig extends CommonConfig {
 
 export type SimulationConfig = NBodyConfig | SphConfig;
 
+export interface RuntimeConfig {
+  requestedComputeWorkers: number;
+  systemMemoryGiB: number | null;
+  memorySource: RuntimeMemorySource;
+  unsafeMemoryOverride: boolean;
+}
+
+export interface HardwareProfile {
+  logicalProcessors: number;
+  browserDeviceMemoryGiB: number | null;
+  jsHeapLimitBytes: number | null;
+  crossOriginIsolated: boolean;
+  preciseMemoryMeasurementAvailable: boolean;
+}
+
+export interface ResourceBreakdown {
+  simulationStateBytes: number;
+  solverWorkspaceBytes: number;
+  workerCopiesBytes: number;
+  renderFrameBytes: number;
+  rendererOverheadBytes: number;
+  diagnosticHistoryBytes: number;
+  safetyMarginBytes: number;
+}
+
+export interface ResourceEstimate {
+  peakBytes: number;
+  peakGiB: number;
+  memoryPercent: number | null;
+  heapPercent: number | null;
+  availableMemoryGiB: number | null;
+  requestedComputeWorkers: number;
+  effectiveComputeWorkers: number;
+  logicalProcessors: number;
+  theoreticalThreadSharePercent: number;
+  estimatedInteractionsPerStep: number;
+  complexityLabel: string;
+  risk: ResourceRisk;
+  riskMessage: string;
+  breakdown: ResourceBreakdown;
+  notes: string[];
+}
+
 export interface VisualizationConfig {
   viewMode: ViewMode;
   colorChannel: ColorChannel;
@@ -95,6 +144,8 @@ export interface VisualizationConfig {
   showBox: boolean;
   showAxes: boolean;
   backgroundTrail: number;
+  /** Maximum number of particles drawn; the physical simulation still uses every particle. */
+  renderParticleLimit: number;
 }
 
 export interface SimulationFrame {
@@ -122,11 +173,15 @@ export interface DiagnosticsSnapshot {
   internalEnergy: number;
   totalEnergy: number;
   relativeEnergyError: number;
+  totalMass: number;
+  relativeMassError: number;
+  centerOfMassDrift: number;
   momentumMagnitude: number;
   angularMomentumMagnitude: number;
   virialRatio: number;
   maximumAcceleration: number;
   maximumDensity: number;
+  densityContrastRms: number;
   averageNeighbors: number;
   maximumMachNumber: number;
   scaleFactor: number | null;
@@ -134,9 +189,20 @@ export interface DiagnosticsSnapshot {
   note: string;
 }
 
+export interface WorkerRuntimeInfo {
+  logicalProcessors: number;
+  requestedComputeWorkers: number;
+  activeComputeWorkers: number;
+  totalWebWorkers: number;
+  executionMode: string;
+  sharedMemory: boolean;
+  fallbackReason: string | null;
+}
+
 export interface WorkerInitMessage {
   type: 'init';
   config: SimulationConfig;
+  runtime: RuntimeConfig;
 }
 
 export interface WorkerStepMessage {
@@ -151,15 +217,26 @@ export interface WorkerResetMessage {
 export interface WorkerUpdateConfigMessage {
   type: 'update-config';
   config: SimulationConfig;
+  runtime: RuntimeConfig;
 }
 
-export type WorkerRequest = WorkerInitMessage | WorkerStepMessage | WorkerResetMessage | WorkerUpdateConfigMessage;
+export interface WorkerDisposeMessage {
+  type: 'dispose';
+}
+
+export type WorkerRequest =
+  | WorkerInitMessage
+  | WorkerStepMessage
+  | WorkerResetMessage
+  | WorkerUpdateConfigMessage
+  | WorkerDisposeMessage;
 
 export interface WorkerFrameMessage {
   type: 'frame';
   frame: SimulationFrame;
   diagnostics: DiagnosticsSnapshot;
   config: SimulationConfig;
+  runtime: WorkerRuntimeInfo;
 }
 
 export interface WorkerErrorMessage {
@@ -170,10 +247,18 @@ export interface WorkerErrorMessage {
 
 export type WorkerResponse = WorkerFrameMessage | WorkerErrorMessage;
 
+export interface EngineRuntimeInfo {
+  activeComputeWorkers: number;
+  executionMode: string;
+  fallbackReason: string | null;
+}
+
 export interface SimulationEngine {
   readonly config: SimulationConfig;
-  initialize(): void;
-  step(): number;
+  initialize(): void | Promise<void>;
+  step(): number | Promise<number>;
   getFrame(): SimulationFrame;
   getDiagnostics(computeMilliseconds?: number): DiagnosticsSnapshot;
+  getRuntimeInfo(): EngineRuntimeInfo;
+  dispose?(): void;
 }

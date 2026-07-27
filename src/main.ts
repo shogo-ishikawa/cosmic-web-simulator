@@ -6,8 +6,21 @@ import {
   getDefaultNBodyConfig,
   getDefaultSphConfig,
   sanitizeConfig,
+  sanitizeVisualizationConfig,
 } from './core/config.js';
 import { getCosmologyPreset, listCosmologyPresets, omegaCurvature } from './core/cosmology.js';
+import {
+  bytesToGiB,
+  bytesToMiB,
+  defaultRuntimeConfig,
+  detectHardwareProfile,
+  estimateResources,
+  measureCurrentAppMemoryBytes,
+  maximumUsefulComputeWorkers,
+  recommendedComputeWorkers,
+  resolveComputeWorkers,
+  sanitizeRuntimeConfig,
+} from './core/resources.js';
 import type {
   ColorChannel,
   DiagnosticsSnapshot,
@@ -15,12 +28,15 @@ import type {
   EngineKind,
   NBodyConfig,
   NBodyScenario,
+  ResourceEstimate,
+  RuntimeConfig,
   SimulationConfig,
   SphConfig,
   SphScenario,
   VisualizationConfig,
   WorkerRequest,
   WorkerResponse,
+  WorkerRuntimeInfo,
 } from './core/types.js';
 import { HistoryChart, type HistoryMetric } from './render/historyChart.js';
 import { ParticleRenderer } from './render/renderer.js';
@@ -58,6 +74,36 @@ const exportPngButton = element<HTMLButtonElement>('exportPngButton');
 const shareLinkButton = element<HTMLButtonElement>('shareLinkButton');
 const importConfigInput = element<HTMLInputElement>('importConfigInput');
 const conceptText = element<HTMLDivElement>('conceptText');
+const computeWorkerSelect = element<HTMLSelectElement>('computeWorkerSelect');
+const systemMemoryInput = element<HTMLInputElement>('systemMemoryInput');
+const useDetectedMemoryButton = element<HTMLButtonElement>('useDetectedMemoryButton');
+const measureMemoryButton = element<HTMLButtonElement>('measureMemoryButton');
+const resourceRiskBadge = element<HTMLElement>('resourceRiskBadge');
+const resourcePeak = element<HTMLElement>('resourcePeak');
+const resourceRamPercent = element<HTMLElement>('resourceRamPercent');
+const resourceHeapPercent = element<HTMLElement>('resourceHeapPercent');
+const resourceCpuPercent = element<HTMLElement>('resourceCpuPercent');
+const resourceInteractions = element<HTMLElement>('resourceInteractions');
+const resourceComplexity = element<HTMLElement>('resourceComplexity');
+const resourceActiveWorkers = element<HTMLElement>('resourceActiveWorkers');
+const actualMemory = element<HTMLElement>('actualMemory');
+const resourceMeterFill = element<HTMLElement>('resourceMeterFill');
+const resourceRiskMessage = element<HTMLElement>('resourceRiskMessage');
+const resourceNotes = element<HTMLUListElement>('resourceNotes');
+const hardwareLogical = element<HTMLElement>('hardwareLogical');
+const hardwareMemory = element<HTMLElement>('hardwareMemory');
+const jsHeapLimit = element<HTMLElement>('jsHeapLimit');
+const isolationStatus = element<HTMLElement>('isolationStatus');
+const renderParticleLimitInput = element<HTMLInputElement>('renderParticleLimitInput');
+const preflightDialog = element<HTMLDialogElement>('preflightDialog');
+const preflightSummary = element<HTMLDivElement>('preflightSummary');
+const preflightBreakdown = element<HTMLDListElement>('preflightBreakdown');
+const preflightWarnings = element<HTMLDivElement>('preflightWarnings');
+const preflightRiskBadge = element<HTMLElement>('preflightRiskBadge');
+const unsafeOverrideWrap = element<HTMLElement>('unsafeOverrideWrap');
+const unsafeOverrideCheckbox = element<HTMLInputElement>('unsafeOverrideCheckbox');
+const preflightCancelButton = element<HTMLButtonElement>('preflightCancelButton');
+const preflightStartButton = element<HTMLButtonElement>('preflightStartButton');
 
 const renderer = new ParticleRenderer(
   element<HTMLCanvasElement>('particleCanvas'),
@@ -68,6 +114,17 @@ const historyChart = new HistoryChart(element<HTMLCanvasElement>('historyCanvas'
 
 let currentConfig: SimulationConfig = getDefaultNBodyConfig('plummer', 3);
 let visualization: VisualizationConfig = defaultVisualizationConfig();
+const hardwareProfile = detectHardwareProfile();
+let runtimeConfig: RuntimeConfig = defaultRuntimeConfig(hardwareProfile, currentConfig);
+let currentResourceEstimate: ResourceEstimate = estimateResources(
+  currentConfig,
+  runtimeConfig,
+  hardwareProfile,
+  visualization,
+);
+let lastWorkerRuntime: WorkerRuntimeInfo | null = null;
+let currentMeasuredMemoryBytes: number | null = null;
+let currentMeasuredMemoryScope: 'page-and-workers' | 'main-js-heap' | null = null;
 let initialized = false;
 let running = false;
 let workerBusy = false;
@@ -75,6 +132,7 @@ let lastDiagnostics: DiagnosticsSnapshot | null = null;
 let diagnosticHistory: DiagnosticsSnapshot[] = [];
 let advanced = false;
 let dirty = true;
+let pendingAfterInitialization: 'none' | 'play' | 'step' = 'none';
 
 const worker = new Worker(new URL('./workers/simulation.worker.js', import.meta.url), { type: 'module' });
 
@@ -88,6 +146,131 @@ function scenarioInfo(config: SimulationConfig) {
 
 function option(value: string, label: string, selected: boolean, disabled = false): string {
   return `<option value="${value}"${selected ? ' selected' : ''}${disabled ? ' disabled' : ''}>${label}</option>`;
+}
+
+function formatPercent(value: number | null, digits = 1): string {
+  return value === null || !Number.isFinite(value) ? '取得不可' : `${value.toFixed(digits)}%`;
+}
+
+function formatMemoryBytes(bytes: number | null): string {
+  if (bytes === null || !Number.isFinite(bytes)) return '取得不可';
+  if (bytes >= 0.1 * 1024 ** 3) return `${bytesToGiB(bytes).toFixed(2)} GiB`;
+  return `${bytesToMiB(bytes).toFixed(1)} MiB`;
+}
+
+function riskLabel(risk: ResourceEstimate['risk']): string {
+  switch (risk) {
+    case 'low': return 'LOW';
+    case 'moderate': return 'MODERATE';
+    case 'high': return 'HIGH';
+    case 'blocked': return 'BLOCKED';
+  }
+}
+
+function setRiskBadge(element: HTMLElement, risk: ResourceEstimate['risk']): void {
+  element.dataset.risk = risk;
+  element.textContent = riskLabel(risk);
+}
+
+function syncRuntimeWorkerSelection(): void {
+  const requestedComputeWorkers =
+    currentConfig.engine === 'nbody' && currentConfig.solver === 'particle-mesh'
+      ? 1
+      : resolveComputeWorkers(currentConfig, hardwareProfile.logicalProcessors);
+  runtimeConfig = sanitizeRuntimeConfig(
+    {
+      ...runtimeConfig,
+      requestedComputeWorkers,
+    },
+    hardwareProfile,
+    currentConfig,
+  );
+}
+
+function renderWorkerOptions(): void {
+  if (currentConfig.engine === 'nbody' && currentConfig.solver === 'particle-mesh') {
+    computeWorkerSelect.innerHTML = '<option value="1" selected>1 compute Worker（FFT PM固定）</option>';
+    computeWorkerSelect.disabled = true;
+    computeWorkerSelect.title = '現在のParticle–Mesh FFTはcoordinator Worker内で実行します。';
+    return;
+  }
+
+  computeWorkerSelect.disabled = false;
+  computeWorkerSelect.title = '';
+  const recommended = recommendedComputeWorkers(currentConfig, hardwareProfile.logicalProcessors);
+  const maximum = Math.max(
+    1,
+    Math.min(16, hardwareProfile.logicalProcessors, maximumUsefulComputeWorkers(currentConfig)),
+  );
+  const options = [`<option value="0"${currentConfig.computeWorkers === 0 ? ' selected' : ''}>Auto（推奨 ${recommended}）</option>`];
+  for (let value = 1; value <= maximum; value += 1) {
+    options.push(`<option value="${value}"${currentConfig.computeWorkers === value ? ' selected' : ''}>${value} compute Worker${value > 1 ? 's' : ''}</option>`);
+  }
+  computeWorkerSelect.innerHTML = options.join('');
+}
+
+function updateResourcePanel(): void {
+  syncRuntimeWorkerSelection();
+  currentResourceEstimate = estimateResources(currentConfig, runtimeConfig, hardwareProfile, visualization);
+  renderWorkerOptions();
+
+  hardwareLogical.textContent = `${hardwareProfile.logicalProcessors} threads*`;
+  hardwareMemory.textContent = hardwareProfile.browserDeviceMemoryGiB === null
+    ? '非公開'
+    : `約 ${hardwareProfile.browserDeviceMemoryGiB.toFixed(1)} GiB`;
+  jsHeapLimit.textContent = formatMemoryBytes(hardwareProfile.jsHeapLimitBytes);
+  isolationStatus.textContent = hardwareProfile.crossOriginIsolated ? '有効' : '通常';
+  systemMemoryInput.value = runtimeConfig.systemMemoryGiB === null ? '' : String(runtimeConfig.systemMemoryGiB);
+  systemMemoryInput.title = runtimeConfig.memorySource === 'manual'
+    ? '手入力した搭載RAM容量です。'
+    : 'ブラウザが公開した概算RAM容量です。必要なら実搭載量へ補正してください。';
+  useDetectedMemoryButton.disabled = hardwareProfile.browserDeviceMemoryGiB === null;
+
+  resourcePeak.textContent = `${currentResourceEstimate.peakGiB.toFixed(3)} GiB`;
+  resourceRamPercent.textContent = formatPercent(currentResourceEstimate.memoryPercent);
+  resourceHeapPercent.textContent = formatPercent(currentResourceEstimate.heapPercent);
+  resourceCpuPercent.textContent = `${currentResourceEstimate.effectiveComputeWorkers}/${currentResourceEstimate.logicalProcessors} (${currentResourceEstimate.theoreticalThreadSharePercent.toFixed(0)}%*)`;
+  resourceInteractions.textContent = currentResourceEstimate.estimatedInteractionsPerStep.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  resourceComplexity.textContent = currentResourceEstimate.complexityLabel;
+  const plannedTotalWebWorkers =
+    currentResourceEstimate.effectiveComputeWorkers > 1
+      ? currentResourceEstimate.effectiveComputeWorkers + 1
+      : 1;
+  resourceActiveWorkers.textContent = lastWorkerRuntime
+    ? `${lastWorkerRuntime.activeComputeWorkers} compute / ${lastWorkerRuntime.totalWebWorkers} total`
+    : `${currentResourceEstimate.effectiveComputeWorkers} compute / ${plannedTotalWebWorkers} total planned`;
+  actualMemory.textContent = currentMeasuredMemoryBytes === null
+    ? '未計測'
+    : `${formatMemoryBytes(currentMeasuredMemoryBytes)} (${currentMeasuredMemoryScope === 'page-and-workers' ? 'page+workers' : 'main heap'})`;
+  element<HTMLElement>('diagEstimatedMemory').textContent = `${currentResourceEstimate.peakGiB.toFixed(3)} GiB`;
+  element<HTMLElement>('diagActualMemory').textContent = currentMeasuredMemoryBytes === null ? '—' : formatMemoryBytes(currentMeasuredMemoryBytes);
+
+  const meterValue = currentResourceEstimate.memoryPercent ?? currentResourceEstimate.heapPercent ?? 0;
+  resourceMeterFill.style.width = `${Math.max(0, Math.min(100, meterValue))}%`;
+  setRiskBadge(resourceRiskBadge, currentResourceEstimate.risk);
+  resourceRiskMessage.textContent = currentResourceEstimate.riskMessage;
+  resourceNotes.innerHTML = currentResourceEstimate.notes.map((note) => `<li>${note}</li>`).join('');
+}
+
+async function measureApplicationMemory(): Promise<void> {
+  measureMemoryButton.disabled = true;
+  measureMemoryButton.textContent = '計測中…';
+  try {
+    const measurement = await measureCurrentAppMemoryBytes();
+    if (!measurement) {
+      currentMeasuredMemoryBytes = null;
+      currentMeasuredMemoryScope = null;
+      actualMemory.textContent = 'このブラウザでは取得不可';
+      element<HTMLElement>('diagActualMemory').textContent = '取得不可';
+      return;
+    }
+    currentMeasuredMemoryBytes = measurement.bytes;
+    currentMeasuredMemoryScope = measurement.scope;
+    updateResourcePanel();
+  } finally {
+    measureMemoryButton.disabled = false;
+    measureMemoryButton.textContent = '現在のアプリメモリを計測';
+  }
 }
 
 interface NumberFieldOptions {
@@ -171,7 +354,7 @@ function renderCommonFields(config: SimulationConfig): string {
     ),
     numberField('粒子数（目標）', 'particleCount', config.particleCount, {
       min: 2,
-      max: 30000,
+      max: config.engine === 'nbody' ? 100000 : 50000,
       step: 1,
       disabled: fixedCount,
       title: fixedCount ? 'この初期条件では粒子数が固定です。' : undefined,
@@ -204,7 +387,10 @@ function renderCommonFields(config: SimulationConfig): string {
 function renderNBodyFields(config: NBodyConfig): string {
   const periodic = config.boundary === 'periodic' || config.scenario === 'cosmology';
   const collisional = config.regime === 'collisional';
-  const solverRestricted = periodic || collisional;
+  const particleMeshCompatible =
+    periodic &&
+    ((config.dimension === 3 && config.gravityLaw === 'newton-3d') ||
+      (config.dimension === 2 && config.gravityLaw === 'poisson-2d-log'));
   const cosmology = config.scenario === 'cosmology';
   const gravityLawOptions =
     option('newton-3d', config.dimension === 2 ? '3D Newton重力を平面拘束' : '3D Newton重力', config.gravityLaw === 'newton-3d') +
@@ -216,15 +402,24 @@ function renderNBodyFields(config: NBodyConfig): string {
     'solver',
     config.solver,
     option('direct', 'Direct O(N²)', config.solver === 'direct') +
-      option('barnes-hut', 'Barnes–Hut tree', config.solver === 'barnes-hut', solverRestricted),
+      option('barnes-hut', 'Barnes–Hut tree', config.solver === 'barnes-hut', periodic || collisional) +
+      option('particle-mesh', 'Particle–Mesh（CIC + periodic FFT）', config.solver === 'particle-mesh', !particleMeshCompatible || collisional),
     {
-      title: periodic
-        ? 'このMVPのperiodic重力はdirect minimum-imageのみです。'
-        : collisional
-          ? 'collisional modeでは近接遭遇をtree近似せずdirect summationを使用します。'
-          : undefined,
+      title: collisional
+        ? 'collisional modeでは近接遭遇をtree/mesh近似せずdirect summationを使用します。'
+        : periodic
+          ? 'Periodic境界ではDirect minimum-imageまたはParticle–Meshを選べます。PMは3D Newton重力、または真の2D Poisson重力に対応します。'
+          : 'Barnes–HutはOpen境界、Particle–MeshはPeriodic境界で利用できます。',
     },
   );
+  if (config.solver === 'particle-mesh') {
+    html += numberField('PM mesh / axis', 'pmGridSize', config.pmGridSize, {
+      min: 8,
+      max: config.dimension === 3 ? 64 : 256,
+      step: 8,
+      title: `2の累乗へ丸めます。総cell数はmesh^${config.dimension}で増え、特に3Dではメモリ量が急増します。`,
+    });
+  }
   html += numberField('softening ε', 'softening', config.softening, { min: 0, step: 0.001 });
   html += checkboxField('adaptive global dt', 'adaptiveTimeStep', config.adaptiveTimeStep, !collisional);
   if (config.adaptiveTimeStep) {
@@ -262,7 +457,7 @@ function renderNBodyFields(config: NBodyConfig): string {
 
   if (cosmology) {
     const presets = listCosmologyPresets();
-    html += formSubheading('COSMOLOGY — TOY COMOVING MODE');
+    html += formSubheading('PERIODIC COMOVING MODE');
     html += selectField(
       '宇宙論preset',
       'cosmology.preset',
@@ -320,6 +515,7 @@ function renderConfigForm(): void {
   });
   updateContextText();
   updatePerformanceWarning();
+  updateResourcePanel();
 }
 
 function getPathValue(target: object, path: string): unknown {
@@ -356,19 +552,23 @@ function handleConfigControl(control: HTMLInputElement | HTMLSelectElement): voi
   if (path === 'scenario') {
     const seed = currentConfig.seed;
     const dimension = currentConfig.dimension;
+    const computeWorkers = currentConfig.computeWorkers;
     currentConfig =
       currentConfig.engine === 'nbody'
         ? getDefaultNBodyConfig(value as NBodyScenario, dimension)
         : getDefaultSphConfig(value as SphScenario, dimension);
     currentConfig.seed = seed;
+    currentConfig.computeWorkers = computeWorkers;
   } else if (path === 'dimension') {
     const dimension = Number(value) as Dimension;
     const seed = currentConfig.seed;
+    const computeWorkers = currentConfig.computeWorkers;
     currentConfig =
       currentConfig.engine === 'nbody'
         ? getDefaultNBodyConfig(currentConfig.scenario as NBodyScenario, dimension)
         : getDefaultSphConfig(currentConfig.scenario as SphScenario, dimension);
     currentConfig.seed = seed;
+    currentConfig.computeWorkers = computeWorkers;
   } else if (path === 'cosmology.preset' && currentConfig.engine === 'nbody') {
     currentConfig.cosmology = getCosmologyPreset(value as NBodyConfig['cosmology']['preset']).parameters;
   } else if (path === 'regime' && currentConfig.engine === 'nbody') {
@@ -389,9 +589,10 @@ function handleConfigControl(control: HTMLInputElement | HTMLSelectElement): voi
 
   currentConfig = sanitizeConfig(currentConfig);
   dirty = true;
+  lastWorkerRuntime = null;
   pauseSimulation();
   setStatus('設定を変更しました。初期条件を再生成してください。', 'ready');
-  const formAffectingPaths = new Set(['boundary', 'regime', 'contactModel', 'adaptiveTimeStep']);
+  const formAffectingPaths = new Set(['boundary', 'regime', 'contactModel', 'adaptiveTimeStep', 'gravityLaw', 'solver', 'pmGridSize']);
   if (
     previousScenario !== currentConfig.scenario ||
     previousDimension !== currentConfig.dimension ||
@@ -402,6 +603,7 @@ function handleConfigControl(control: HTMLInputElement | HTMLSelectElement): voi
   } else {
     updateContextText();
     updatePerformanceWarning();
+    updateResourcePanel();
   }
 }
 
@@ -416,9 +618,13 @@ function updateContextText(): void {
 
   const densityOption = colorChannelSelect.querySelector<HTMLOptionElement>('option[value="density"]');
   const internalOption = colorChannelSelect.querySelector<HTMLOptionElement>('option[value="internalEnergy"]');
-  if (densityOption) densityOption.disabled = currentConfig.engine === 'nbody';
+  const nBodyDensityAvailable = currentConfig.engine === 'nbody' && currentConfig.solver === 'particle-mesh';
+  if (densityOption) densityOption.disabled = currentConfig.engine === 'nbody' && !nBodyDensityAvailable;
   if (internalOption) internalOption.disabled = currentConfig.engine === 'nbody';
-  if (currentConfig.engine === 'nbody' && (visualization.colorChannel === 'density' || visualization.colorChannel === 'internalEnergy')) {
+  if (
+    currentConfig.engine === 'nbody' &&
+    ((visualization.colorChannel === 'density' && !nBodyDensityAvailable) || visualization.colorChannel === 'internalEnergy')
+  ) {
     visualization.colorChannel = 'speed';
     colorChannelSelect.value = 'speed';
     renderer.setVisualization(visualization);
@@ -432,10 +638,15 @@ function updateContextText(): void {
 
   if (currentConfig.engine === 'nbody') {
     if (currentConfig.scenario === 'cosmology') {
+      const gravityDescription =
+        currentConfig.solver === 'particle-mesh'
+          ? `CICで${currentConfig.pmGridSize}^${currentConfig.dimension} meshへ質量を割り当て、平均密度を差し引いたうえでperiodic FFT Poisson solverを用います。`
+          : 'Direct minimum-image重力を用いる比較モードです。定量的なperiodic長距離重力にはParticle–Meshを選んでください。';
       conceptText.innerHTML = `
-        <p><strong>背景膨張：</strong>E(a)は入力したΩm・ΩΛ・Ωkから計算します。</p>
-        <p><strong>初期条件：</strong>格子へ有限個のlongitudinal Fourier modeを重ねたZel’dovich型toy ICです。WDMはtransfer suppressionとして入ります。</p>
-        <p><strong>限界：</strong>PM/FFT、Ewald和、厳密な一様背景差し引き、CLASS/CAMB transferは未実装です。</p>`;
+        <p><strong>背景膨張：</strong>E(a)は入力したΩm・ΩΛ・Ωk・w₀から計算します。</p>
+        <p><strong>重力：</strong>${gravityDescription}</p>
+        <p><strong>初期条件：</strong>格子へ有限個のlongitudinal Fourier modeを重ねたZel’dovich型toy ICです。WDMは初期modeのtransfer suppressionとして入ります。</p>
+        <p><strong>限界：</strong>CLASS/CAMB transfer、σ₈による厳密な規格化、2LPT、個別時間刻みは未実装です。研究用IC・精密宇宙論計算ではなく、計算法の学習用です。</p>`;
     } else if (currentConfig.gravityLaw === 'poisson-2d-log') {
       conceptText.innerHTML = `
         <p><strong>真の2D Poisson：</strong>点質量のGreen関数は対数ポテンシャルとなり、力の大きさは1/rです。</p>
@@ -443,7 +654,13 @@ function updateContextText(): void {
     } else {
       conceptText.innerHTML = `
         <p><strong>標準：</strong>${currentConfig.dimension === 3 ? '3次元Newton重力を3次元で積分' : '3次元Newton重力をz=0平面へ拘束'}し、画面へ射影します。</p>
-        <p><strong>solver：</strong>${currentConfig.solver === 'direct' ? '全粒子対を直接総和します。' : '3Dではoctree、2Dではquadtree相当のBarnes–Hut近似です。'}</p>
+        <p><strong>solver：</strong>${
+          currentConfig.solver === 'direct'
+            ? '全粒子対を直接総和します。'
+            : currentConfig.solver === 'barnes-hut'
+              ? '3Dではoctree、2Dではquadtree相当のBarnes–Hut近似です。'
+              : `CIC + ${currentConfig.pmGridSize}^${currentConfig.dimension} periodic FFT Particle–Meshです。`
+        }</p>
         <p><strong>衝突：</strong>collisionalではDirect法とadaptive global timestepを既定にします。mergeは有限半径の物理的接触です。</p>`;
     }
   } else {
@@ -463,8 +680,11 @@ function updatePerformanceWarning(): void {
     if (currentConfig.regime === 'collisional' && currentConfig.particleCount > 1500) {
       warnings.push('Collisional modeはDirect法を強制します。授業用にはN≲1,500を推奨します。');
     }
-    if (currentConfig.boundary === 'periodic') {
-      warnings.push('periodic重力はminimum-image近似です。精密な宇宙論計算用PM/Ewald solverではありません。');
+    if (currentConfig.boundary === 'periodic' && currentConfig.solver === 'direct') {
+      warnings.push('Direct periodic重力はminimum-image近似です。長距離の周期重力にはParticle–Meshを推奨します。');
+    }
+    if (currentConfig.solver === 'particle-mesh' && currentConfig.dimension === 3 && currentConfig.pmGridSize >= 64) {
+      warnings.push('64³ PM meshはFFT作業配列とCIC格子が大きくなります。開始前のメモリ見積りを確認してください。');
     }
     if (currentConfig.contactModel === 'merge' && currentConfig.particleCount > 2500) {
       warnings.push('合体判定も現在はO(N²)です。');
@@ -505,16 +725,75 @@ function pauseSimulation(): void {
   setRunning(false);
 }
 
-function initializeSimulation(): void {
-  pauseSimulation();
+function breakdownRow(label: string, bytes: number): string {
+  return `<div><dt>${label}</dt><dd>${formatMemoryBytes(bytes)}</dd></div>`;
+}
+
+function populatePreflight(): void {
   currentConfig = sanitizeConfig(currentConfig);
+  syncRuntimeWorkerSelection();
+  currentResourceEstimate = estimateResources(currentConfig, runtimeConfig, hardwareProfile, visualization);
+  setRiskBadge(preflightRiskBadge, currentResourceEstimate.risk);
+  const memoryBasis = currentResourceEstimate.availableMemoryGiB === null
+    ? 'PC RAM比は算出不可'
+    : `PC RAMの <strong>${currentResourceEstimate.memoryPercent?.toFixed(1)}%</strong>`;
+  const heapBasis = currentResourceEstimate.heapPercent === null
+    ? 'JS heap上限は非公開'
+    : `JS heap上限の <strong>${currentResourceEstimate.heapPercent.toFixed(1)}%</strong>`;
+  const plannedTotalWebWorkers =
+    currentResourceEstimate.effectiveComputeWorkers > 1
+      ? currentResourceEstimate.effectiveComputeWorkers + 1
+      : 1;
+  preflightSummary.innerHTML = `
+    <strong>${currentConfig.particleCount.toLocaleString()} particles / ${currentConfig.dimension}D / ${currentResourceEstimate.complexityLabel}</strong><br>
+    推定ピーク <strong>${currentResourceEstimate.peakGiB.toFixed(3)} GiB</strong>（${memoryBasis}、${heapBasis}）。<br>
+    数値kernelは <strong>${currentResourceEstimate.effectiveComputeWorkers}</strong> compute lane、全体では <strong>${plannedTotalWebWorkers}</strong> Web Worker + UI main threadを使用予定です。`;
+  const breakdown = currentResourceEstimate.breakdown;
+  preflightBreakdown.innerHTML = [
+    breakdownRow('simulation state', breakdown.simulationStateBytes),
+    breakdownRow('solver workspace', breakdown.solverWorkspaceBytes),
+    breakdownRow('Worker配列複製', breakdown.workerCopiesBytes),
+    breakdownRow('描画frame', breakdown.renderFrameBytes),
+    breakdownRow('renderer概算', breakdown.rendererOverheadBytes),
+    breakdownRow('診断履歴', breakdown.diagnosticHistoryBytes),
+    breakdownRow('安全margin', breakdown.safetyMarginBytes),
+    `<div><dt>推定work / step</dt><dd>${currentResourceEstimate.estimatedInteractionsPerStep.toLocaleString(undefined, { maximumFractionDigits: 0 })}</dd></div>`,
+  ].join('');
+  preflightWarnings.innerHTML = `<ul>${currentResourceEstimate.notes.map((note) => `<li>${note}</li>`).join('')}</ul>`;
+  const blocked = currentResourceEstimate.risk === 'blocked';
+  unsafeOverrideWrap.hidden = !blocked;
+  unsafeOverrideCheckbox.checked = false;
+  runtimeConfig.unsafeMemoryOverride = false;
+  preflightStartButton.disabled = blocked;
+}
+
+function requestInitialization(after: 'none' | 'play' | 'step' = 'none'): void {
+  pauseSimulation();
+  pendingAfterInitialization = after;
+  populatePreflight();
+  if (typeof preflightDialog.showModal === 'function') preflightDialog.showModal();
+  else if (window.confirm(`${preflightSummary.textContent ?? ''}
+この設定で開始しますか？`)) initializeSimulationNow();
+}
+
+function initializeSimulationNow(): void {
+  if (currentResourceEstimate.risk === 'blocked' && !runtimeConfig.unsafeMemoryOverride) return;
+  if (preflightDialog.open) preflightDialog.close();
+  currentConfig = sanitizeConfig(currentConfig);
+  runtimeConfig = sanitizeRuntimeConfig(runtimeConfig, hardwareProfile, currentConfig);
   diagnosticHistory = [];
   historyChart.reset();
+  lastDiagnostics = null;
+  lastWorkerRuntime = null;
   initialized = false;
   workerBusy = true;
   dirty = false;
-  setStatus('初期条件を生成中…', 'idle');
-  const request: WorkerRequest = { type: 'init', config: cloneConfig(currentConfig) };
+  setStatus('初期条件と計算Workerを準備中…', 'idle');
+  const request: WorkerRequest = {
+    type: 'init',
+    config: cloneConfig(currentConfig),
+    runtime: structuredClone(runtimeConfig),
+  };
   worker.postMessage(request);
 }
 
@@ -541,21 +820,32 @@ function updateDiagnostics(diagnostics: DiagnosticsSnapshot): void {
   }
   element<HTMLElement>('diagTime').textContent = diagnostics.timeLabel;
   element<HTMLElement>('diagStep').textContent = diagnostics.step.toLocaleString();
+  element<HTMLElement>('diagDt').textContent = formatNumber(diagnostics.dtUsed, 4);
   element<HTMLElement>('diagParticles').textContent = diagnostics.particleCount.toLocaleString();
   element<HTMLElement>('diagCompute').textContent = `${formatNumber(diagnostics.computeMilliseconds, 2)} ms`;
+  element<HTMLElement>('diagWorkers').textContent = lastWorkerRuntime
+    ? `${lastWorkerRuntime.activeComputeWorkers} compute / ${lastWorkerRuntime.totalWebWorkers} total`
+    : '—';
   element<HTMLElement>('diagKinetic').textContent = formatNumber(diagnostics.kineticEnergy);
   element<HTMLElement>('diagPotential').textContent = formatNumber(diagnostics.potentialEnergy);
   element<HTMLElement>('diagInternal').textContent = formatNumber(diagnostics.internalEnergy);
   element<HTMLElement>('diagTotal').textContent = formatNumber(diagnostics.totalEnergy);
   element<HTMLElement>('diagEnergyError').textContent = formatNumber(diagnostics.relativeEnergyError);
+  element<HTMLElement>('diagMass').textContent = formatNumber(diagnostics.totalMass);
+  element<HTMLElement>('diagMassError').textContent = formatNumber(diagnostics.relativeMassError);
+  element<HTMLElement>('diagCenterOfMassDrift').textContent = formatNumber(diagnostics.centerOfMassDrift);
   element<HTMLElement>('diagMomentum').textContent = formatNumber(diagnostics.momentumMagnitude);
   element<HTMLElement>('diagAngularMomentum').textContent = formatNumber(diagnostics.angularMomentumMagnitude);
   element<HTMLElement>('diagVirial').textContent = formatNumber(diagnostics.virialRatio);
   element<HTMLElement>('diagAcceleration').textContent = formatNumber(diagnostics.maximumAcceleration);
   element<HTMLElement>('diagDensity').textContent = formatNumber(diagnostics.maximumDensity);
+  element<HTMLElement>('diagDensityRms').textContent = formatNumber(diagnostics.densityContrastRms);
   element<HTMLElement>('diagNeighbors').textContent = formatNumber(diagnostics.averageNeighbors, 1);
   element<HTMLElement>('diagMach').textContent = formatNumber(diagnostics.maximumMachNumber, 2);
-  element<HTMLElement>('diagnosticNote').textContent = diagnostics.note || '—';
+  element<HTMLElement>('diagnosticNote').textContent = [
+    diagnostics.note,
+    lastWorkerRuntime?.fallbackReason ?? '',
+  ].filter(Boolean).join(' ') || '—';
   element<HTMLElement>('cornerParticleCount').textContent = `N = ${diagnostics.particleCount.toLocaleString()}`;
   element<HTMLElement>('cornerTime').textContent = diagnostics.timeLabel;
   element<HTMLElement>('cornerCompute').textContent = `${formatNumber(diagnostics.computeMilliseconds, 1)} ms / batch`;
@@ -574,8 +864,10 @@ worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
 
   const previousStep = lastDiagnostics?.step ?? -1;
   currentConfig = response.config;
+  lastWorkerRuntime = response.runtime;
   initialized = true;
   renderer.setFrame(response.frame);
+  updateResourcePanel();
   updateDiagnostics(response.diagnostics);
   if (previousStep < 0 || response.diagnostics.step === 0) renderConfigForm();
   if (running && response.diagnostics.step === previousStep) {
@@ -584,6 +876,14 @@ worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
   } else if (!running) {
     setStatus('準備完了', 'ready');
   }
+
+  if (response.diagnostics.step === 0 && pendingAfterInitialization !== 'none') {
+    const pending = pendingAfterInitialization;
+    pendingAfterInitialization = 'none';
+    if (pending === 'play') setRunning(true);
+    if (pending === 'step') queueMicrotask(() => requestStep());
+  }
+  if (response.diagnostics.step === 0) window.setTimeout(() => void measureApplicationMemory(), 250);
 };
 
 worker.onerror = (event) => {
@@ -629,7 +929,10 @@ function loadPayload(payload: unknown): void {
   if (configCandidate.engine !== 'nbody' && configCandidate.engine !== 'sph') throw new Error('engineがnbodyまたはsphではありません。');
   currentConfig = sanitizeConfig(configCandidate);
   if (typeof record.visualization === 'object' && record.visualization !== null) {
-    visualization = { ...visualization, ...(record.visualization as Partial<VisualizationConfig>) };
+    visualization = sanitizeVisualizationConfig(
+      record.visualization as Partial<VisualizationConfig>,
+      visualization,
+    );
   }
   syncVisualizationControls();
   renderConfigForm();
@@ -645,31 +948,71 @@ function syncVisualizationControls(): void {
   showBoxCheckbox.checked = visualization.showBox;
   showAxesCheckbox.checked = visualization.showAxes;
   trailInput.value = String(visualization.backgroundTrail);
+  renderParticleLimitInput.value = String(visualization.renderParticleLimit);
   renderer.setVisualization(visualization);
 }
 
-initializeButton.addEventListener('click', initializeSimulation);
+initializeButton.addEventListener('click', () => requestInitialization('none'));
 playButton.addEventListener('click', () => {
-  if (!initialized || dirty) initializeSimulation();
+  if (!initialized || dirty) requestInitialization('play');
   else setRunning(!running);
 });
 stepButton.addEventListener('click', () => {
   pauseSimulation();
-  if (!initialized || dirty) initializeSimulation();
+  if (!initialized || dirty) requestInitialization('step');
   else requestStep();
 });
-resetButton.addEventListener('click', initializeSimulation);
+resetButton.addEventListener('click', () => requestInitialization('none'));
 advancedToggle.addEventListener('change', () => {
   advanced = advancedToggle.checked;
   configForm.classList.toggle('is-advanced', advanced);
+});
+
+computeWorkerSelect.addEventListener('change', () => {
+  currentConfig.computeWorkers = Number(computeWorkerSelect.value);
+  syncRuntimeWorkerSelection();
+  dirty = true;
+  lastWorkerRuntime = null;
+  pauseSimulation();
+  updateResourcePanel();
+  setStatus('Worker設定を変更しました。再初期化してください。', 'ready');
+});
+systemMemoryInput.addEventListener('change', () => {
+  const value = Number(systemMemoryInput.value);
+  runtimeConfig.systemMemoryGiB = Number.isFinite(value) && value > 0 ? value : null;
+  runtimeConfig.memorySource = runtimeConfig.systemMemoryGiB === null ? 'unknown' : 'manual';
+  runtimeConfig.unsafeMemoryOverride = false;
+  updateResourcePanel();
+});
+useDetectedMemoryButton.addEventListener('click', () => {
+  runtimeConfig.systemMemoryGiB = hardwareProfile.browserDeviceMemoryGiB;
+  runtimeConfig.memorySource = hardwareProfile.browserDeviceMemoryGiB === null ? 'unknown' : 'browser';
+  runtimeConfig.unsafeMemoryOverride = false;
+  updateResourcePanel();
+});
+measureMemoryButton.addEventListener('click', () => void measureApplicationMemory());
+unsafeOverrideCheckbox.addEventListener('change', () => {
+  runtimeConfig.unsafeMemoryOverride = unsafeOverrideCheckbox.checked;
+  preflightStartButton.disabled = currentResourceEstimate.risk === 'blocked' && !unsafeOverrideCheckbox.checked;
+});
+preflightCancelButton.addEventListener('click', () => {
+  pendingAfterInitialization = 'none';
+  preflightDialog.close();
+});
+preflightStartButton.addEventListener('click', initializeSimulationNow);
+preflightDialog.addEventListener('cancel', () => {
+  pendingAfterInitialization = 'none';
 });
 
 document.querySelectorAll<HTMLButtonElement>('.engine-tab[data-engine]').forEach((button) => {
   button.addEventListener('click', () => {
     const engine = button.dataset.engine as EngineKind;
     if (engine === currentConfig.engine) return;
+    const computeWorkers = currentConfig.computeWorkers;
     currentConfig = engine === 'nbody' ? getDefaultNBodyConfig('plummer', 3) : getDefaultSphConfig('sod-shock', 2);
+    currentConfig.computeWorkers = computeWorkers;
     dirty = true;
+    lastWorkerRuntime = null;
     pauseSimulation();
     renderConfigForm();
     setStatus('エンジンを切り替えました。初期条件を生成してください。', 'ready');
@@ -696,6 +1039,12 @@ showAxesCheckbox.addEventListener('change', () => {
   visualization.showAxes = showAxesCheckbox.checked;
   renderer.setVisualization(visualization);
 });
+renderParticleLimitInput.addEventListener('change', () => {
+  visualization.renderParticleLimit = Math.max(500, Math.min(100000, Math.round(Number(renderParticleLimitInput.value) || 30000)));
+  renderParticleLimitInput.value = String(visualization.renderParticleLimit);
+  renderer.setVisualization(visualization);
+  updateResourcePanel();
+});
 trailInput.addEventListener('input', () => {
   visualization.backgroundTrail = Number(trailInput.value);
   renderer.setVisualization(visualization);
@@ -705,24 +1054,25 @@ historyMetricSelect.addEventListener('change', () => historyChart.setMetric(hist
 
 exportConfigButton.addEventListener('click', () => {
   const payload = {
-    app: 'AstroSim Lab',
-    version: '0.1.0',
+    app: 'Cosmic Web Simulator',
+    version: '0.2.0',
     exportedAt: new Date().toISOString(),
     config: currentConfig,
     visualization,
   };
-  downloadBlob('astrosim-config.json', new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+  downloadBlob('cosmic-web-simulator-config.json', new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
 });
 
 exportCsvButton.addEventListener('click', () => {
   const columns: Array<keyof DiagnosticsSnapshot> = [
     'step', 'time', 'dtUsed', 'particleCount', 'computeMilliseconds', 'kineticEnergy', 'potentialEnergy',
-    'internalEnergy', 'totalEnergy', 'relativeEnergyError', 'momentumMagnitude', 'angularMomentumMagnitude',
-    'virialRatio', 'maximumAcceleration', 'maximumDensity', 'averageNeighbors', 'maximumMachNumber', 'scaleFactor', 'redshift',
+    'internalEnergy', 'totalEnergy', 'relativeEnergyError', 'totalMass', 'relativeMassError', 'centerOfMassDrift',
+    'momentumMagnitude', 'angularMomentumMagnitude',
+    'virialRatio', 'maximumAcceleration', 'maximumDensity', 'densityContrastRms', 'averageNeighbors', 'maximumMachNumber', 'scaleFactor', 'redshift',
   ];
   const rows = [columns.join(',')];
   for (const entry of diagnosticHistory) rows.push(columns.map((column) => String(entry[column] ?? '')).join(','));
-  downloadBlob('astrosim-diagnostics.csv', new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  downloadBlob('cosmic-web-simulator-diagnostics.csv', new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' }));
 });
 
 exportPngButton.addEventListener('click', () => renderer.exportPng());
@@ -765,4 +1115,16 @@ function loadHash(): boolean {
 syncVisualizationControls();
 renderConfigForm();
 if (!loadHash()) setStatus('初期化待ち', 'idle');
-initializeSimulation();
+updateResourcePanel();
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && running) {
+    pauseSimulation();
+    setStatus('タブが非表示になったため安全に一時停止しました。', 'ready');
+  }
+});
+window.addEventListener('beforeunload', () => {
+  const request: WorkerRequest = { type: 'dispose' };
+  worker.postMessage(request);
+  worker.terminate();
+});

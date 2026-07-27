@@ -1,79 +1,101 @@
 # Validation strategy
 
-This project is educational software, but the visible animation must not be treated as evidence of numerical correctness. Validation is organized around invariant and convergence tests.
+The project is educational, but numerical credibility still requires invariants, analytic limits, and serial/parallel agreement. A visually plausible animation is never used as a validation criterion.
 
-## Automated tests included
+## Automated regression suite
 
-1. Cosmology preset regression values.
-2. WDM transfer tends to unity at low wavenumber and suppresses high wavenumber power.
-3. Numerical integration of the 2D and 3D cubic-spline kernels returns unity.
-4. Pairwise direct gravity gives equal and opposite forces.
-5. The logarithmic 2D Poisson model gives force magnitude proportional to `1/r`.
-6. Barnes–Hut force is compared against direct summation for a deterministic random cloud.
-7. Collisional mode is checked to force direct summation, and the global adaptive timestep is checked to shrink below its configured maximum.
-8. A softened two-body orbit checks leapfrog energy drift and momentum conservation.
-9. SPH initialization checks positive finite density in both dimensions.
+`npm test` runs 19 deterministic tests.
 
-## Recommended additions before a course release
+### Cosmology and kernels
+
+1. Planck 2018 representative preset values.
+2. WDM transfer approaches unity at low `k` and suppresses high `k`.
+3. Numerical normalization of the 2D and 3D cubic-spline kernels.
+
+### Direct and tree gravity
+
+4. Equal-and-opposite momentum symmetry for a Newtonian pair.
+5. `1/r` force scaling for the true 2D logarithmic Green function.
+6. Barnes–Hut acceleration comparison with Direct summation for a seeded random cloud.
+7. Disjoint Direct pair-range reduction agrees with the serial result.
+8. Barnes–Hut target ranges assemble exactly to the full-tree implementation.
+
+### Particle–Mesh
+
+9. Radix-2 complex FFT forward/inverse round trip.
+10. CIC deposition conserves mass in 2D and 3D periodic meshes.
+11. A uniform periodic lattice produces negligible force and density contrast.
+12. A perturbed lattice produces finite density/force, conserved mesh mass, and negligible net force.
+13. Cosmology defaults to a compatible periodic PM model and mesh sizes are sanitized.
+14. A full cosmological PM engine step advances scale factor with finite diagnostics and conserved mass.
+
+### SPH and resource execution
+
+15. SPH density and hydrodynamic target ranges agree with serial kernels.
+16. Resource estimates increase with particles and Worker copies, calculate RAM percentage, and block unsafe budgets.
+17. Collisional mode selects Direct gravity and the global timestep can shrink.
+18. A softened two-body orbit checks leapfrog energy, mass, center-of-mass, and momentum stability.
+19. 2D and 3D SPH initialization checks positive finite density, finite energy, mass conservation, and viable neighbor count.
+
+## Browser integration test
+
+The built static site was served over HTTP and exercised in headless Chromium with a 1720×1120 viewport. No page errors or console errors occurred.
+
+Verified paths:
+
+- 3D periodic cosmology, 512 particles, `32³` CIC + FFT PM;
+- PM density coloring and RMS density-contrast diagnostics;
+- preflight memory breakdown and safe-case override hiding;
+- one PM step with `1 compute / 1 total` Worker reporting;
+- 3D Plummer Barnes–Hut with two compute Workers and three total Web Workers;
+- 2D SPH with two compute Workers and three total Web Workers;
+- finite density, zero displayed mass drift, and measured main-heap fallback;
+- JSON/CSV/PNG controls and all projection controls present.
+
+The test environment exposed five logical processors and an approximate 4 GiB RAM value. Those values are browser/environment-specific and are not performance recommendations.
+
+## Interpretation of diagnostics
+
+### N-body energy
+
+Pair potential energy is evaluated only for non-PM runs with no more than 2,500 particles. A consistent periodic mesh-energy diagnostic has not yet been implemented, so PM potential and total energy are shown as unavailable rather than mixing incompatible definitions.
+
+Cosmological total energy is not treated as a conserved diagnostic because the expanding-coordinate Hamiltonian differs from the isolated Newtonian form.
+
+### Center of mass
+
+Center-of-mass drift is reported for open boundaries. A naive arithmetic drift across a periodic wrap is not meaningful and is therefore omitted.
+
+### Memory
+
+The preflight reports an allocation estimate. The optional current-memory button uses the broadest browser API available, but the fallback may represent only the main JavaScript heap rather than the page plus Workers. The UI labels the scope.
+
+## Remaining high-priority validation
+
+### Cosmological PM
+
+- single sinusoidal mode growth in Einstein–de Sitter;
+- convergence with `Δa` and PM mesh size;
+- force comparison against an independently implemented periodic Green function;
+- CIC-window and finite-difference transfer-function characterization;
+- Gaussian-random-field power-spectrum recovery after FFT ICs are added.
 
 ### N-body
 
-- timestep halving convergence for two-body and figure-eight solutions
-- angular momentum drift in eccentric orbits
-- direct/tree force-error histogram as a function of opening angle
-- runtime scaling versus N
-- Plummer density profile and virial equilibrium
-- periodic PM comparison after PM is implemented
+- eccentric Kepler orbit phase and apsidal error versus timestep;
+- Barnes–Hut force-error distributions versus opening angle;
+- Plummer profile and virial-equilibrium evolution;
+- runtime scaling and parallel crossover measurements on several browsers.
 
 ### SPH
 
-- one-dimensional Sod profiles sampled from the 2D/3D particle domain
-- sound-wave phase speed
-- Sedov radius versus analytic scaling
-- uniform-pressure acceleration near machine zero in a periodic lattice
-- momentum and total-energy convergence versus timestep
-- neighbor-number sensitivity versus h
+- Sod density, pressure, and velocity profiles against a Riemann solution;
+- linear sound-wave speed and convergence;
+- Sedov shock-radius scaling;
+- periodic uniform-pressure acceleration near machine zero;
+- momentum and energy convergence versus timestep and smoothing length;
+- Kelvin–Helmholtz sensitivity to particle arrangement and artificial conductivity.
 
-### Cosmology
+## Scientific scope
 
-- growth of a single linear mode
-- EdS growth `D(a) ∝ a`
-- power-spectrum recovery after implementing FFT ICs and PM
-
-## Known interpretation limits
-
-- Periodic direct gravity currently uses the minimum-image convention and is not an Ewald or PM solution.
-- The cosmological mode is a didactic comoving integrator with finite-mode ICs and no exact mean-density subtraction.
-- Fixed smoothing length SPH is intentionally simpler than production formulations.
-- Collisional N-body lacks close-encounter regularization, individual/block timesteps, and dedicated binary treatment.
-- Artificial viscosity is not equipped with modern switches.
-
-## v0.1.0 release smoke test
-
-The compiled static site was served over HTTP and exercised in a Chromium browser. The following paths completed without page or console errors:
-
-- 3D Plummer N-body initialization and KDK advancement
-- 2D logarithmic Poisson mode
-- 3D cosmological WDM preset through increasing scale factor
-- 2D and 3D SPH initialization and advancement
-- camera projection controls
-- configuration URL serialization
-- JSON configuration and CSV diagnostics download
-
-The distributable static ZIP was extracted into a clean directory and its root page and module worker were fetched successfully from the included local server.
-
-## Indicative engine timings from the build environment
-
-These are single-engine-step measurements under Node.js 22 on the build host; they exclude browser rendering and should not be treated as hardware-independent guarantees.
-
-| case | indicative time per step |
-|---|---:|
-| 3D Barnes–Hut, N=512 | about 6 ms |
-| 3D Barnes–Hut, N=3,000 | about 63 ms |
-| 3D Barnes–Hut, N=6,000 | about 137 ms |
-| Direct, N=1,000 | about 10 ms |
-| Direct, N=2,500 | about 47 ms |
-| 2D SPH, N≈1,600 | about 23 ms |
-| 3D SPH, N≈729 | about 32 ms |
-
-Actual browser throughput also includes frame-buffer transfer, diagnostics, Canvas sorting and drawing. The UI therefore uses more conservative recommended particle ranges than these engine-only timings.
+The current code is suitable for algorithm education, qualitative comparison, and controlled numerical exercises. It should not be used to publish halo statistics, nonlinear power spectra, fragmentation scales, stellar-collision rates, or shock-structure measurements without adding the missing physics and performing problem-specific convergence studies.

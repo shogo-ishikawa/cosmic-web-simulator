@@ -1,4 +1,4 @@
-name: Deploy AstroSim Lab to GitHub Pages
+name: Deploy Cosmic Web Simulator to GitHub Pages
 
 on:
   push:
@@ -22,8 +22,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - run: npm run test
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

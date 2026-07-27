@@ -1,16 +1,21 @@
 {
-  "name": "astrosim-lab",
-  "version": "0.1.0",
+  "name": "cosmic-web-simulator",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Browser-based 2D/3D N-body and SPH laboratory for computational astrophysics education.",
+  "license": "MIT",
+  "description": "Browser-local 2D/3D N-body, periodic FFT Particle-Mesh, and SPH laboratory for computational astrophysics education.",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/copy-static.mjs",
     "clean": "node scripts/clean.mjs",
+    "build": "npm run clean && tsc -p tsconfig.json && node scripts/copy-static.mjs",
     "dev": "npm run build && node scripts/serve.mjs",
-    "test": "tsc -p tsconfig.test.json && node test-dist/tests/run-tests.js",
+    "preview": "node scripts/serve.mjs",
     "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "preview": "node scripts/serve.mjs"
+    "test": "tsc -p tsconfig.test.json && node test-dist/tests/run-tests.js",
+    "verify": "npm run check && npm test && npm run build"
   },
   "devDependencies": {
     "typescript": "5.8.3"

@@ -1,6 +1,6 @@
 import type { Dimension, GravityLaw } from '../core/types.js';
 
-interface BarnesHutOptions {
+export interface BarnesHutOptions {
   dimension: Dimension;
   gravityLaw: GravityLaw;
   gravityConstant: number;
@@ -8,6 +8,66 @@ interface BarnesHutOptions {
   openingAngle: number;
   leafCapacity?: number;
   maximumDepth?: number;
+}
+
+function buildTree(
+  positions: Float64Array,
+  masses: Float64Array,
+  count: number,
+  options: Required<BarnesHutOptions>,
+): { root: TreeNode; nodeCount: number } {
+  const root = determineRoot(positions, count, options.dimension);
+  for (let i = 0; i < count; i += 1) {
+    insertParticle(root, i, positions, options.leafCapacity, options.maximumDepth);
+  }
+  accumulateMass(root, positions, masses);
+
+  let nodeCount = 0;
+  const stack: TreeNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node) continue;
+    nodeCount += 1;
+    if (node.children) stack.push(...node.children);
+  }
+  return { root, nodeCount };
+}
+
+export function computeBarnesHutGravityRange(
+  positions: Float64Array,
+  masses: Float64Array,
+  count: number,
+  options: BarnesHutOptions,
+  startIndex: number,
+  endIndex: number,
+): { accelerations: Float64Array; maximumAcceleration: number; nodeCount: number; startIndex: number } {
+  const resolved: Required<BarnesHutOptions> = {
+    ...options,
+    leafCapacity: options.leafCapacity ?? 4,
+    maximumDepth: options.maximumDepth ?? 32,
+  };
+  const start = Math.max(0, Math.min(count, Math.round(startIndex)));
+  const end = Math.max(start, Math.min(count, Math.round(endIndex)));
+  const accelerations = new Float64Array(3 * (end - start));
+  if (count === 0 || end <= start) {
+    return { accelerations, maximumAcceleration: 0, nodeCount: 0, startIndex: start };
+  }
+
+  const { root, nodeCount } = buildTree(positions, masses, count, resolved);
+  let maximumAcceleration = 0;
+  for (let i = start; i < end; i += 1) {
+    const acceleration: [number, number, number] = [0, 0, 0];
+    addNodeForce(i, root, positions, masses, resolved, acceleration);
+    const outputOffset = 3 * (i - start);
+    accelerations[outputOffset] = acceleration[0];
+    accelerations[outputOffset + 1] = acceleration[1];
+    accelerations[outputOffset + 2] = resolved.dimension === 3 ? acceleration[2] : 0;
+    maximumAcceleration = Math.max(
+      maximumAcceleration,
+      Math.sqrt(acceleration[0] ** 2 + acceleration[1] ** 2 + acceleration[2] ** 2),
+    );
+  }
+  return { accelerations, maximumAcceleration, nodeCount, startIndex: start };
 }
 
 class TreeNode {
@@ -252,9 +312,7 @@ export function computeBarnesHutGravity(
   accelerations.fill(0);
   if (count === 0) return { accelerations, maximumAcceleration: 0, nodeCount: 0 };
 
-  const root = determineRoot(positions, count, resolved.dimension);
-  for (let i = 0; i < count; i += 1) insertParticle(root, i, positions, resolved.leafCapacity, resolved.maximumDepth);
-  accumulateMass(root, positions, masses);
+  const { root, nodeCount } = buildTree(positions, masses, count, resolved);
 
   let maximumAcceleration = 0;
   for (let i = 0; i < count; i += 1) {
@@ -268,15 +326,6 @@ export function computeBarnesHutGravity(
       maximumAcceleration,
       Math.sqrt(acceleration[0] ** 2 + acceleration[1] ** 2 + acceleration[2] ** 2),
     );
-  }
-
-  let nodeCount = 0;
-  const stack: TreeNode[] = [root];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node) continue;
-    nodeCount += 1;
-    if (node.children) stack.push(...node.children);
   }
 
   return { accelerations, maximumAcceleration, nodeCount };
