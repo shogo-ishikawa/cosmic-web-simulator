@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="ブラウザ上で動作する2D/3D重力N-body・SPH教育シミュレーター" />
+    <meta name="theme-color" content="#07101d" />
+    <title>AstroSim Lab — N-body & SPH</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+        <div>
+          <h1>AstroSim Lab</h1>
+          <p>N-body &amp; SPH computational astrophysics playground</p>
+        </div>
+      </div>
+      <div class="header-meta">
+        <span class="header-chip">3D計算 / 2D射影</span>
+        <span class="header-chip header-chip--accent">Browser local compute</span>
+        <span class="version-label">v0.1.0</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="panel control-panel" aria-label="シミュレーション設定">
+        <section class="panel-section panel-section--compact">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">ENGINE</span>
+              <h2>計算エンジン</h2>
+            </div>
+          </div>
+          <div class="engine-switch" role="tablist" aria-label="計算エンジン">
+            <button type="button" class="engine-tab is-active" data-engine="nbody" role="tab" aria-selected="true">
+              <span class="engine-tab__index">01</span>
+              <span><strong>N-body</strong><small>重力多体系</small></span>
+            </button>
+            <button type="button" class="engine-tab" data-engine="sph" role="tab" aria-selected="false">
+              <span class="engine-tab__index">02</span>
+              <span><strong>SPH</strong><small>流体粒子法</small></span>
+            </button>
+            <button type="button" class="engine-tab is-disabled" disabled title="将来実装予定">
+              <span class="engine-tab__index">03</span>
+              <span><strong>Moving mesh</strong><small>Roadmap</small></span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading section-heading--row">
+            <div>
+              <span class="eyebrow">SETUP</span>
+              <h2>物理・数値設定</h2>
+            </div>
+            <label class="toggle-label" title="詳細な数値計算パラメータを表示">
+              <input id="advancedToggle" type="checkbox" />
+              <span>Advanced</span>
+            </label>
+          </div>
+          <div id="configForm" class="config-form"></div>
+          <div id="scenarioDescription" class="scenario-description"></div>
+          <div id="performanceWarning" class="performance-warning" hidden></div>
+        </section>
+
+        <section class="panel-section simulation-actions" aria-label="実行操作">
+          <button id="initializeButton" type="button" class="button button--primary button--wide">
+            初期条件を生成
+          </button>
+          <div class="button-grid">
+            <button id="playButton" type="button" class="button button--run" aria-pressed="false">▶ 実行</button>
+            <button id="stepButton" type="button" class="button">1 batch</button>
+            <button id="resetButton" type="button" class="button">リセット</button>
+          </div>
+          <div class="simulation-state-row">
+            <span id="simulationStateDot" class="state-dot"></span>
+            <span id="simulationStatus">初期化待ち</span>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center-column" aria-label="シミュレーション表示">
+        <article class="viewer-card">
+          <div class="viewer-toolbar">
+            <div class="viewer-title">
+              <span id="engineBadge" class="engine-badge">N-BODY</span>
+              <div>
+                <strong id="viewerScenarioTitle">Plummer星団</strong>
+                <small id="viewerScenarioSubtitle">3次元計算</small>
+              </div>
+            </div>
+            <div class="viewer-controls">
+              <label>
+                <span>VIEW</span>
+                <select id="viewModeSelect">
+                  <option value="perspective">3D perspective</option>
+                  <option value="orthographic">3D orthographic</option>
+                  <option value="xy">XY projection</option>
+                  <option value="xz">XZ projection</option>
+                  <option value="yz">YZ projection</option>
+                </select>
+              </label>
+              <label>
+                <span>COLOR</span>
+                <select id="colorChannelSelect">
+                  <option value="speed">速度</option>
+                  <option value="mass">質量</option>
+                  <option value="density">密度</option>
+                  <option value="internalEnergy">内部エネルギー</option>
+                  <option value="type">粒子種</option>
+                </select>
+              </label>
+              <button id="cameraResetButton" type="button" class="icon-button" title="カメラを初期位置へ">⟲</button>
+            </div>
+          </div>
+
+          <div id="canvasShell" class="canvas-shell">
+            <canvas id="particleCanvas" aria-label="粒子シミュレーション"></canvas>
+            <div id="particleTooltip" class="particle-tooltip" hidden></div>
+            <div class="canvas-help">drag: rotate · wheel: zoom · double click: reset</div>
+            <div class="canvas-corner-metrics">
+              <span id="cornerParticleCount">N = —</span>
+              <span id="cornerTime">t = —</span>
+              <span id="cornerCompute">— ms</span>
+            </div>
+          </div>
+
+          <div class="viewer-footer-controls">
+            <label class="range-control">
+              <span>粒子サイズ</span>
+              <input id="pointSizeInput" type="range" min="1" max="7" step="0.2" value="2.8" />
+            </label>
+            <label class="check-control"><input id="showBoxCheckbox" type="checkbox" checked /> box</label>
+            <label class="check-control"><input id="showAxesCheckbox" type="checkbox" checked /> axes</label>
+            <label class="range-control range-control--trail">
+              <span>trail</span>
+              <input id="trailInput" type="range" min="0" max="0.93" step="0.03" value="0" />
+            </label>
+          </div>
+        </article>
+
+        <article class="history-card">
+          <div class="history-header">
+            <div>
+              <span class="eyebrow">DIAGNOSTIC HISTORY</span>
+              <strong>保存量・計算性能</strong>
+            </div>
+            <select id="historyMetricSelect" aria-label="履歴グラフの指標">
+              <option value="relativeEnergyError">相対エネルギー誤差</option>
+              <option value="totalEnergy">全エネルギー</option>
+              <option value="maximumDensity">最大密度</option>
+              <option value="computeMilliseconds">計算時間</option>
+              <option value="particleCount">粒子数</option>
+            </select>
+          </div>
+          <canvas id="historyCanvas"></canvas>
+        </article>
+      </section>
+
+      <aside class="panel diagnostics-panel" aria-label="診断量と説明">
+        <section class="panel-section">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">LIVE DIAGNOSTICS</span>
+              <h2>計算診断</h2>
+            </div>
+          </div>
+          <dl class="diagnostics-grid">
+            <div><dt>時刻</dt><dd id="diagTime">—</dd></div>
+            <div><dt>step</dt><dd id="diagStep">—</dd></div>
+            <div><dt>粒子数</dt><dd id="diagParticles">—</dd></div>
+            <div><dt>batch計算</dt><dd id="diagCompute">—</dd></div>
+            <div><dt>運動E</dt><dd id="diagKinetic">—</dd></div>
+            <div><dt>ポテンシャルE</dt><dd id="diagPotential">—</dd></div>
+            <div><dt>内部E</dt><dd id="diagInternal">—</dd></div>
+            <div><dt>全E</dt><dd id="diagTotal">—</dd></div>
+            <div><dt>ΔE / |E₀|</dt><dd id="diagEnergyError">—</dd></div>
+            <div><dt>|P|</dt><dd id="diagMomentum">—</dd></div>
+            <div><dt>|L|</dt><dd id="diagAngularMomentum">—</dd></div>
+            <div><dt>2K / |U|</dt><dd id="diagVirial">—</dd></div>
+            <div><dt>max |a|</dt><dd id="diagAcceleration">—</dd></div>
+            <div><dt>max ρ/Σ</dt><dd id="diagDensity">—</dd></div>
+            <div><dt>平均近傍数</dt><dd id="diagNeighbors">—</dd></div>
+            <div><dt>max Mach</dt><dd id="diagMach">—</dd></div>
+          </dl>
+          <p id="diagnosticNote" class="diagnostic-note">初期条件を生成すると、数値計算法上の注意点が表示されます。</p>
+        </section>
+
+        <section class="panel-section concept-card">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">MODEL SCOPE</span>
+              <h2>この版の位置づけ</h2>
+            </div>
+          </div>
+          <div id="conceptText" class="concept-text">
+            <p><strong>標準：</strong>3次元Newton重力を3次元で計算し、画面へ射影します。</p>
+            <p><strong>2D：</strong>粒子を平面へ拘束できます。真の2D Poissonは別の対数ポテンシャルとして選択できます。</p>
+          </div>
+        </section>
+
+        <section class="panel-section export-section">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">REPRODUCIBILITY</span>
+              <h2>保存・共有</h2>
+            </div>
+          </div>
+          <div class="export-grid">
+            <button id="exportConfigButton" type="button" class="button">設定 JSON</button>
+            <button id="exportCsvButton" type="button" class="button">診断 CSV</button>
+            <button id="exportPngButton" type="button" class="button">画像 PNG</button>
+            <button id="shareLinkButton" type="button" class="button">共有 URL</button>
+          </div>
+          <label class="file-button">
+            設定JSONを読み込む
+            <input id="importConfigInput" type="file" accept="application/json,.json" />
+          </label>
+          <p class="export-hint">seedと設定を保存すれば、同じ初期条件を再生成できます。</p>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="app-footer">
+      <span>Educational browser simulation · research-grade production runにはGADGET / AREPO等の検証済みコードを使用してください。</span>
+      <span>MIT License</span>
+    </footer>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
