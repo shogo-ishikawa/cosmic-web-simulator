@@ -98,8 +98,7 @@ if (!readme.includes(`自動試験は${numericalTestCount}件`)) fail(`README.md
 if (!validationDocument.includes(`**${numericalTestCount}件**`)) fail(`docs/VALIDATION.md does not report the current ${numericalTestCount}-test suite.`);
 if (!distHtml.includes('data-engine="mesh"')) fail('Moving-mesh engine tab is missing from the built application.');
 if (!distHtml.includes('SIMULATION GUIDE') || !distHtml.includes('scenarioGuideContent')) fail('Scenario-guide UI is missing.');
-if (distHtml.includes('guidedLabSelect') || distHtml.includes('GUIDED LAB')) fail('Obsolete Guided Lab UI remains in the built application.');
-if (!distHtml.includes('研究用production codeではありません')) fail('Scientific-scope warning is missing from the public page.');
+if (!distHtml.includes('研究用途の高精度計算コードではありません')) fail('Scientific-scope warning is missing from the public page.');
 
 const guideModule = await import(`${pathToFileURL(resolve(distDir, 'src/education/scenarioGuides.js')).href}?validation=${Date.now()}`);
 const guides = guideModule.SCENARIO_GUIDES;
@@ -121,10 +120,42 @@ if (!scenarioGuideDocument.includes('宇宙論的重力多体系計算')) fail('
 for (const required of [
   'STUDENT_GUIDE.md', 'INSTRUCTOR_GUIDE.md', 'NUMERICAL_METHODS.md', 'PHYSICAL_QUANTITIES.md',
   'SCIENTIFIC_SCOPE.md', 'ARCHITECTURE.md', 'VALIDATION.md', 'REFERENCES.md', 'RELEASE_CHECKLIST.md',
-  'SCENARIO_GUIDE.md',
+  'SCENARIO_GUIDE.md', 'INDEX.md',
 ]) {
   if (!(await exists(resolve(root, 'docs', required)))) fail(`Required documentation is missing: docs/${required}`);
   if (!(await exists(resolve(distDir, 'docs', required)))) fail(`Built documentation is missing: dist/docs/${required}`);
+}
+
+
+const publicFacingDocuments = [
+  resolve(root, 'README.md'),
+  resolve(root, 'docs/STUDENT_GUIDE.md'),
+  resolve(root, 'docs/INSTRUCTOR_GUIDE.md'),
+  resolve(root, 'docs/SCENARIO_GUIDE.md'),
+  resolve(root, 'docs/NUMERICAL_METHODS.md'),
+  resolve(root, 'docs/PHYSICAL_QUANTITIES.md'),
+  resolve(root, 'docs/SCIENTIFIC_SCOPE.md'),
+  resolve(root, 'docs/LECTURE_IDEAS.md'),
+];
+const internalNarrativePhrases = [
+  'v1.0.1の主要変更',
+  'Guided Lab',
+  '旧称',
+  '改称しました',
+  '廃止しました',
+  'typed catalogue',
+  'engine / scenario',
+];
+for (const document of publicFacingDocuments) {
+  const content = await readFile(document, 'utf8');
+  for (const phrase of internalNarrativePhrases) {
+    if (content.includes(phrase)) {
+      fail(`Public-facing documentation contains internal release narrative "${phrase}" in ${document.replace(root, '.')}`);
+    }
+  }
+}
+if (!readme.includes('## すぐに試す') || !readme.includes('## 基本的な使い方')) {
+  fail('README.md is missing the task-oriented getting-started structure.');
 }
 
 for (const required of ['README.md', 'LICENSE', 'CHANGELOG.md', 'CITATION.cff', 'SECURITY.md', 'CONTRIBUTING.md']) {

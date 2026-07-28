@@ -201,7 +201,7 @@ Quantity availability is engine and solver dependent. The UI disables or omits u
 
 The main thread selects the entry from the current sanitized configuration and renders it below the simulation controls. The build generates `docs/SCENARIO_GUIDE.md` from the same catalogue.
 
-There is deliberately no independent Guided Lab selector, fixed question bank, hint system, or instructor answer key. This avoids a second state that can drift away from the actual simulation and allows instructors to create course-specific questions while preserving a common, version-controlled knowledge base.
+The scenario catalogue is the shared explanatory source for both the application and the generated reference document. Course-specific questions and assessment materials can therefore be maintained independently without duplicating the physical and numerical descriptions.
 
 ## 12. Resource preflight
 
@@ -245,7 +245,7 @@ npm run validate:static
 The build:
 
 1. type-checks and compiles TypeScript;
-2. generates the 24-scenario knowledge guide from the typed catalogue;
+2. generates the 24-scenario reference guide from the shared scenario catalogue;
 3. copies public files and documentation to `dist/`;
 4. verifies HTML IDs, UI bindings, module references, documentation links, version labels, scenario coverage, and required warnings.
 

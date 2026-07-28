@@ -126,7 +126,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '中心密度の極端な増大は解像度不足やsoftening依存性を伴うため、収束確認が必要です。',
     ],
     limitations: [
-      '暗黒物質や恒星系のcollisionless toy modelで、ガス圧力・衝突・星形成はありません。',
+      '暗黒物質や恒星系のcollisionless 簡略モデルで、ガス圧力・衝突・星形成はありません。',
       '有限粒子数の二体緩和は完全には除けません。',
     ],
     keyTerms: ['virial ratio', 'violent relaxation', '半質量半径', 'softening', 'Barnes–Hut'],
@@ -135,7 +135,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     engine: 'nbody', scenario: 'plummer', category: '重力多体系計算', title: 'Plummer星団',
     summary: '中心が有限密度で外側へ滑らかに減少するPlummer型分布を用い、自己重力系のvirial平衡と有限粒子数効果を調べます。',
     foundations: [
-      'Plummer modelは球対称星団の代表的な解析modelで、密度とポテンシャルが滑らかです。',
+      'Plummerモデルは球対称星団の代表的な解析モデルで、密度とポテンシャルが滑らかです。',
       'virial平衡に近い系では、全体の大きさは大きく崩壊せず小振幅で振動します。',
       '実際の星団では二体緩和が長時間進化を支配しますが、macro-particle数に依存します。',
     ],
@@ -146,7 +146,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     observations: [
       'virial ratioと半径方向速度が平均として安定しているか。',
       'opening angleを小さくしたときの計算時間とエネルギー誤差。',
-      '粒子数を変えたときの中心noiseと粒子散逸。',
+      '粒子数を変えたときの中心ノイズと粒子散逸。',
     ],
     interpretation: [
       '形状が安定でも保存量がdriftしていれば、数値的に良い計算とは言えません。',
@@ -156,11 +156,11 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '恒星質量分布、連星、恒星進化、潮汐場は含みません。',
       '正則化や個別時間刻みを持つcollisional star-cluster codeではありません。',
     ],
-    keyTerms: ['Plummer model', 'virial平衡', '二体緩和', 'tree近似', '収束'],
+    keyTerms: ['Plummerモデル', 'virial平衡', '二体緩和', 'tree近似', '収束'],
   },
   {
     engine: 'nbody', scenario: 'disk-galaxy', category: '重力多体系計算', title: '回転円盤銀河',
-    summary: '中心核と回転する円盤粒子からなる簡略銀河modelです。回転支持、差動回転、非軸対称構造を観察します。',
+    summary: '中心核と回転する円盤粒子からなる簡略銀河モデルです。回転支持、差動回転、非軸対称構造を観察します。',
     foundations: [
       '円盤粒子は重力に対して主に接線方向速度で支持されています。',
       '半径ごとに角速度が異なる差動回転では、初期模様がshearで引き延ばされます。',
@@ -176,14 +176,14 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '粒子数・softeningでbarやspiral様構造が変わるか。',
     ],
     interpretation: [
-      '軸対称な点群は回転していても静止して見えるため、速度vectorやtrailを併用します。',
-      '模様の出現が物理的不安定性かshot noiseかを、粒子数とseedの比較で判断します。',
+      '軸対称な点群は回転していても静止して見えるため、速度ベクトルやtrailを併用します。',
+      '模様の出現が物理的不安定性かshot ノイズかを、粒子数とseedの比較で判断します。',
     ],
     limitations: [
       'live dark-matter halo、bulgeの分布関数、gas、星形成はありません。',
-      '実在銀河のrotation curveや安定性を定量再現するmodelではありません。',
+      '実在銀河の回転曲線や安定性を定量再現するモデルではありません。',
     ],
-    keyTerms: ['回転支持', '差動回転', 'shot noise', 'bar', '角運動量'],
+    keyTerms: ['回転支持', '差動回転', 'shot ノイズ', 'bar', '角運動量'],
   },
   {
     engine: 'nbody', scenario: 'galaxy-encounter', category: '重力多体系計算', title: '銀河衝突',
@@ -194,7 +194,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '円盤の傾きと軌道角運動量の向きにより応答が変わります。',
     ],
     numerics: [
-      '二つの簡略円盤をBarnes–Hut treeで時間発展し、核粒子の距離をscenario metricとして追跡します。',
+      '二つの簡略円盤をBarnes–Hut treeで時間発展し、核粒子の距離をシナリオ固有の診断量として追跡します。',
       '終了条件は指定時刻または最大stepで、最初の近点通過時には自動停止しません。',
     ],
     observations: [
@@ -208,13 +208,13 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     limitations: [
       'gas shock、cooling、starburst、feedback、realistic halo dynamical frictionは含みません。',
-      '最終合体時刻や実在銀河形態を予測するproduction simulationではありません。',
+      '最終合体時刻や実在銀河形態を予測する研究用シミュレーションではありません。',
     ],
     keyTerms: ['近点通過', '潮汐力', 'collisionless', '核間距離', '投影効果'],
   },
   {
     engine: 'nbody', scenario: 'planetesimal-ring', category: '重力多体系計算', title: '微惑星リング',
-    summary: '中心星を回る微惑星macro-particleが重力散乱し、近接時に完全非弾性合体する惑星形成のtoy modelです。',
+    summary: '中心星を回る微惑星macro-particleが重力散乱し、近接時に完全非弾性合体する惑星形成の簡略モデルです。',
     foundations: [
       '中心星の周囲ではKeplerian回転が支配し、微惑星間重力が離心率と半径方向移動を変えます。',
       '衝突合体では質量と線形運動量を保存し、相対運動エネルギーは散逸します。',
@@ -231,7 +231,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     interpretation: [
       '大きい粒子が現れても、現実の惑星質量・形成時間を表すとは限りません。',
-      'エネルギー減少はmerge modelで意図した散逸と、積分誤差を分けて考えます。',
+      'エネルギー減少は合体モデルで意図した散逸と、積分誤差を分けて考えます。',
     ],
     limitations: [
       '破砕、反発、gas drag、type-I migration、材料強度、連続サイズ分布はありません。',
@@ -262,7 +262,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     interpretation: [
       'rho/rhobar=1は宇宙平均密度、1より大は過密、1より小は低密度です。phase-space densityではありません。',
       '見える小構造の上限は粒子Nyquist、PM mesh、CIC smoothing、時間刻みのすべてに制限されます。',
-      '同じ位相の比較を用いないと、cosmic varianceと物理model差を区別しにくくなります。',
+      '同じ位相の比較を用いないと、cosmic varianceと物理モデル差を区別しにくくなります。',
     ],
     limitations: [
       'CLASS/CAMB transfer table、2LPT、TreePM、baryon、neutrino、halo finder、power spectrum estimatorは含みません。',
@@ -317,11 +317,11 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     interpretation: [
       '渦が見えないことが物理的安定を意味せず、SPH formulationや解像度の影響かもしれません。',
-      '見た目の細かいnoiseではなく、大域的なmodeの成長を比較します。',
+      '見た目の細かいノイズではなく、大域的なmodeの成長を比較します。',
     ],
     limitations: [
-      'physical viscosity、thermal conductivity、surface tensionは明示的にmodel化しません。',
-      '定量成長率を測るproduction KH benchmarkではありません。',
+      'physical viscosity、thermal conductivity、surface tensionは明示的にモデル化しません。',
+      '定量成長率を測る研究用KH benchmarkではありません。',
     ],
     keyTerms: ['velocity shear', '界面不安定性', '混合', 'contact error', '解像度'],
   },
@@ -339,7 +339,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     observations: [
       'component labelで重い層と軽い層の侵入を追う。',
-      'radialではなくvertical velocity vectorとdensityを併用する。',
+      '半径方向速度ではなく鉛直速度ベクトルと密度を併用する。',
       '上下を入れ替えた安定配置との差。',
     ],
     interpretation: [
@@ -393,18 +393,18 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     observations: [
       'cloudの圧縮、重心移動、尾、粒子ラベルの広がり。',
-      'densityだけでなくMach、divergence、velocity vectorを見る。',
+      '密度だけでなくMach数、速度発散、速度ベクトルを見る。',
       '人工粘性・解像度でcloud survivalがどう変わるか。',
     ],
     interpretation: [
       'cloudが長く残る結果は、物理的安定ではなく数値的混合不足の可能性があります。',
-      '同一初期条件を異なる離散化で比較するとsolver依存性が分かります。',
+      '同一初期条件を異なる離散化で比較するとソルバー依存性が分かります。',
     ],
     limitations: [
       'thermal conduction、radiative cooling、magnetic field、chemistryはありません。',
       'cloud destruction timeの定量予測には解像度・method convergenceが不足します。',
     ],
-    keyTerms: ['ram pressure', 'cloud-crushing time', 'stripping', '混合', 'solver依存性'],
+    keyTerms: ['ram pressure', 'cloud-crushing time', 'stripping', '混合', 'ソルバー依存性'],
   },
   {
     engine: 'sph', scenario: 'stable-cloud', category: 'SPH', title: '圧力支持ガス雲',
@@ -416,7 +416,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     numerics: [
       '3D SPH、自己重力Barnes–Hut、ideal gas、global adaptive smoothingを用います。',
-      '半質量半径、最大密度、内向き粒子割合をscenario metricとして表示します。',
+      '半質量半径、最大密度、内向き粒子割合をシナリオ固有の診断量として表示します。',
     ],
     observations: [
       'R50/R50,0と最大密度が一方向に暴走せず振動するか。',
@@ -425,7 +425,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     interpretation: [
       '点群の見た目だけでなく、R50とt/tffを用いて大域運動を判断します。',
-      '中心の少数粒子noiseと雲全体のcollapseを区別します。',
+      '中心の少数粒子ノイズと雲全体のcollapseを区別します。',
     ],
     limitations: [
       '恒星形成、sink particle、放射輸送、分子冷却、乱流cascadeはありません。',
@@ -435,7 +435,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
   },
   {
     engine: 'sph', scenario: 'jeans-collapse', category: 'SPH', title: 'Jeans不安定ガス雲',
-    summary: '熱圧力が弱い自己重力gas cloudが自由落下時間程度で中心へ収縮する、星形成の入口を表すtoy modelです。',
+    summary: '熱圧力が弱い自己重力gas cloudが自由落下時間程度で中心へ収縮する、星形成の入口を表す簡略モデルです。',
     foundations: [
       'Jeans massを超える、またはvirial parameterが小さい雲では重力が圧力支持を上回ります。',
       '収縮により密度と圧力が上昇し、断熱gasでは後に圧力が反発を強めます。',
@@ -451,7 +451,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '粒子数、virial parameter、cooling timeの影響。',
     ],
     interpretation: [
-      '最大密度だけが跳ねてもR50が変わらなければ、局所noiseの可能性があります。',
+      '最大密度だけが跳ねてもR50が変わらなければ、局所ノイズの可能性があります。',
       'sinkがないため、極端な中心収縮後をprotostar形成として定量解釈しません。',
     ],
     limitations: [
@@ -483,7 +483,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     limitations: [
       '磁気制動、outflow、radiative heating、protostar feedbackはありません。',
-      '高密度円盤の長時間安定性を解くmodelではありません。',
+      '高密度円盤の長時間安定性を解くモデルではありません。',
     ],
     keyTerms: ['角運動量', '遠心支持', '扁平化', '分子雲コア', '投影'],
   },
@@ -500,7 +500,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '初期方位sectorをpassive labelとして保持し、軸対称形状では見えない回転を可視化します。',
     ],
     observations: [
-      'sector label、velocity vector、trailで差動回転を見る。',
+      'sector label、速度ベクトル、trailで差動回転を見る。',
       '半質量半径とradial velocityから数値的inflow/outflowを確認する。',
       '人工粘性、dt、smoothingを変えたときの円盤寿命。',
     ],
@@ -532,7 +532,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '粒子数やseedを変えて構造が再現するか。',
     ],
     interpretation: [
-      '一つのclumpを直ちにphysical fragmentationと解釈せず、Jeans分解能と数値noiseを確認します。',
+      '一つのclumpを直ちにphysical fragmentationと解釈せず、Jeans分解能と数値ノイズを確認します。',
       'Qは局所量であり、初期の単一設定値だけで円盤全体の安定性は決まりません。',
     ],
     limitations: [
@@ -564,7 +564,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     limitations: [
       '恒星内部、nuclear burning、neutrino transport、GR、fallback accretionの自己無撞着計算はありません。',
-      '放射冷却、非平衡電離、元素合成、磁場を含むSNR production modelではありません。',
+      '放射冷却、非平衡電離、元素合成、磁場を含む研究用SNRモデルではありません。',
     ],
     keyTerms: ['core collapse', 'compact remnant', 'ejecta', 'fallback', 'forward shock', 'Sedov–Taylor'],
   },
@@ -604,7 +604,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       'moving faceではfluxがF−wUとなり、mesh velocity wを考慮します。',
     ],
     numerics: [
-      'piecewise-constant reconstruction、HLLC Riemann solver、一次精度時間発展を用います。',
+      'piecewise-constant reconstruction、HLLC Riemann ソルバー、一次精度時間発展を用います。',
       'moving modeではfaceが局所流速へ追随し、regularizationで過度なcell歪みを抑えます。',
     ],
     observations: [
@@ -620,7 +620,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       '1D、一次精度、固定隣接関係で、2D/3D Voronoi moving meshではありません。',
       '高次MUSCL reconstruction、slope limiter選択、AMRはありません。',
     ],
-    keyTerms: ['finite volume', 'Riemann solver', 'HLLC', 'ALE flux', 'cell face'],
+    keyTerms: ['finite volume', 'Riemann ソルバー', 'HLLC', 'ALE flux', 'cell face'],
   },
   {
     engine: 'mesh', scenario: 'advected-contact', category: 'Moving mesh', title: '移流する接触不連続',
@@ -645,7 +645,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
     ],
     limitations: [
       '1D contact advectionに特化した教材で、流体混合や多次元mesh topology changeはありません。',
-      '接触面の物理拡散はmodel化していません。',
+      '接触面の物理拡散はモデル化していません。',
     ],
     keyTerms: ['contact discontinuity', 'advection error', 'numerical diffusion', 'Galilean invariance', 'mesh motion'],
   },
@@ -658,7 +658,7 @@ export const SCENARIO_GUIDES: ScenarioGuide[] = [
       'blast問題は対称性、shock速度、保存量を検証する標準testです。',
     ],
     numerics: [
-      'HLLC Riemann solverとALE fluxでcell保存量を更新します。',
+      'HLLC Riemann ソルバーとALE fluxでcell保存量を更新します。',
       'face motion、CFL、regularizationがcell幅とshock解像度に影響します。',
     ],
     observations: [

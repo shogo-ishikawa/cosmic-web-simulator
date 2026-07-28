@@ -1,6 +1,6 @@
-# 検証方針とv1.0.1検証結果
+# 検証方針と結果
 
-Cosmic Web Simulatorは教育用ソフトウェアですが、動画がもっともらしく見えることを「正しさ」の根拠にはしません。v1.0.1では、解析的極限、保存則、独立solver間比較、seed固定の回帰値、全公開シナリオの有限性、公開サイトの静的契約を組み合わせて検証しています。
+Cosmic Web Simulatorは教育用ソフトウェアですが、動画がもっともらしく見えることを「正しさ」の根拠にはしません。解析的極限、保存則、独立ソルバー間比較、seed固定の回帰値、全公開シナリオの有限性、公開サイトの静的契約を組み合わせて検証しています。
 
 ## 1. 最終検証コマンド
 
@@ -18,7 +18,7 @@ clean production build
 公開HTML・DOM ID・ES module graph・文書link・version contract検査
 ```
 
-v1.0.1の最終release buildでは、すべて成功しました。
+公開用buildでは、すべて成功しました。
 
 依存関係については、runtime dependencyが存在しない状態で `npm audit --omit=dev` が `0 vulnerabilities` を返しました。開発依存を含む完全な `npm audit` も試行しましたが、検証時のregistry audit endpointがHTTP 503を返したため、開発依存全体について新しい「0件」の主張は行いません。`package-lock.json`はTypeScript 5.8.3を固定しています。
 
@@ -67,7 +67,7 @@ v1.0.1の最終release buildでは、すべて成功しました。
 33. 全公開SPHシナリオの短時間multi-step stability sweep
 34. 全moving-meshシナリオが正のcell幅を保ち、保存量を追跡して時間発展
 
-### v1.0.1の教材・巨大設定・実行契約
+### 公開UI・巨大設定・実行契約
 
 35. 宇宙論粒子格子が任意整数`n`を2048まで保持し、auto PM meshをradix-2へ整合
 36. `2048³`など単一TypedArrayで表現不能な条件をallocation前に解除不能BLOCKED
@@ -76,7 +76,7 @@ v1.0.1の最終release buildでは、すべて成功しました。
 
 ## 3. 代表的な数値回帰値
 
-以下はv1.0.1の実装回帰値です。研究予測値やconvergence済みの物理結果ではありません。
+以下は現在の実装に対する回帰値です。研究予測値やconvergence済みの物理結果ではありません。
 
 ### 16³ cosmology PM
 
@@ -152,21 +152,17 @@ clean buildした`dist/`をHTTP配信し、公開UIと実際のWeb Worker coordi
 - 移流する接触不連続を初期化し、ALEエンジンをstep `0 -> 2`
 - `n=2048`で`8,589,934,592`粒子が表示され、allocation前に解除不能BLOCKEDとなること
 - 24件のscenario guideが選択中のsimulationへ追随すること
-- Guided Lab UIが存在しないこと
 - desktopと430 px幅でのresponsive layout
 - browser console/page error 0件、request failure 0件
 
-v1.0.1検証画像:
+検証画像:
 
-- `docs/preview-v1.0.1-ui.png`
-- `docs/preview-v1.0.1-cosmology-hard-block.png`
-- `docs/preview-v1.0.1-mobile.png`
-
-数値kernelを変更していないため、次のv1.0.0実計算画像もreferenceとして保持します。
-
-- `docs/preview-v1.0-cosmology-actual.png`
-- `docs/preview-v1.0-supernova-actual.png`
-- `docs/preview-v1.0-ale-contact-actual.png`
+- `docs/preview-ui.png`
+- `docs/preview-mobile.png`
+- `docs/preview-cosmology-resource-limit.png`
+- `docs/preview-cosmology.png`
+- `docs/preview-supernova.png`
+- `docs/preview-moving-mesh.png`
 
 GitHub Pagesへdeployした後は、実公開URLからもう一度、Worker起動、各engineの1 batch、download controls、share URL、mobile表示を確認してください。hosting headersやbrowser extensionまではrelease archive内で保証できないためです。
 
@@ -222,4 +218,4 @@ preflightのmemoryはallocation estimateです。runtimeはsolver work modelとb
 - 2D／3D Voronoi geometry
 - independent Riemann-solver comparison
 
-したがって、v1.0.1は**大学の数値計算法教育、定性的比較、controlled numerical experiment**には利用できますが、precision cosmology、star-formation prediction、core-collapse outcome prediction、engineering liquid designには使用しないでください。
+したがって、本アプリは**大学の数値計算法教育、定性的比較、controlled numerical experiment**には利用できますが、precision cosmology、star-formation prediction、core-collapse outcome prediction、engineering liquid designには使用しないでください。

@@ -8,22 +8,27 @@ const docs = resolve(root, 'docs');
 await mkdir(docs, { recursive: true });
 
 const lines = [
-  '# Cosmic Web Simulator v1.0.1 — シナリオ解説',
+  '# シナリオ解説',
   '',
-  '> アプリ内の「このシミュレーションの基礎」と同じtyped catalogueから自動生成しています。設問集ではなく、各計算を読むための基礎知識・数値手法・観察点・適用限界をまとめた資料です。',
+  '各シミュレーションの物理的背景、使用する数値手法、観察すべき量、結果の読み方、適用限界をまとめています。アプリでシナリオを選ぶと、同じ内容が画面下部に表示されます。',
   '',
   '## 共通の読み方',
   '',
-  '- 画面の見た目だけでなく、保存量、時間刻み、解像度、境界条件、終了条件を確認してください。',
+  '- 画像だけでなく、保存量、時間刻み、解像度、境界条件、終了条件を確認してください。',
   '- 比較ではseed、box、表示条件を揃え、変更する変数を一つに絞ってください。',
-  '- 教育用modelの結果を実天体へ直接外挿せず、各項目の「適用限界」を確認してください。',
+  '- 教育用モデルの結果を実天体へ直接外挿せず、各項目の「適用限界」を確認してください。',
+  '',
+  '## 収録シナリオ',
+  '',
+  '| # | シナリオ | 分野 |',
+  '|---:|---|---|',
+  ...SCENARIO_GUIDES.map((guide, index) => `| ${index + 1} | ${guide.title} | ${guide.category} |`),
   '',
 ];
 
 for (const [index, guide] of SCENARIO_GUIDES.entries()) {
   lines.push(`## ${index + 1}. ${guide.title}`, '');
   lines.push(`- **分野:** ${guide.category}`);
-  lines.push(`- **engine / scenario:** \`${guide.engine}\` / \`${guide.scenario}\``);
   lines.push(`- **概要:** ${guide.summary}`, '');
   lines.push('### 基礎知識', '', ...guide.foundations.map((item) => `- ${item}`), '');
   lines.push('### 数値計算', '', ...guide.numerics.map((item) => `- ${item}`), '');

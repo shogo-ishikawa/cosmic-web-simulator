@@ -1,8 +1,8 @@
-# 数値手法 — Cosmic Web Simulator v1.0.1
+# 数値手法
 
 ## 1. 数値単位
 
-多くのscenarioはdimensionless code unitを用います。単位の変換はscenarioごとに異なり、現実の天体を定量予測することを目的にしていません。
+多くのシナリオは無次元のcode unitを用います。単位の対応はシナリオごとに異なり、現実の天体を定量予測することを目的としていません。
 
 宇宙論モードはboxを`Mpc/h`、速度をpeculiar `km/s`、粒子質量を`Msun/h`として表示します。ただし初期条件と時間発展は教育用近似です。
 
@@ -69,7 +69,7 @@ s/d < θ ならnodeを一つの質点として近似
 
 3D cell数は`Nmesh³`です。mesh一辺を2倍にするとcell数は8倍になります。
 
-PMは長距離周期重力と大粒子数に向きますが、cell幅より小さいforceは解像しません。v1.0.1はTreePMではありません。
+PMは長距離周期重力と大粒子数に向きますが、cell幅より小さいforceは解像しません。本アプリはTreePMではありません。
 
 ## 3. 時間積分
 
@@ -163,7 +163,7 @@ scale factorを時間変数として周期PM重力で進めます。背景膨張
 
 ### 6.2 Cubic-spline kernel
 
-support radiusは`2h`です。v1.0.1の自動試験は2D・3Dの数値積分でkernel normalizationを確認します。
+support radiusは`2h`です。自動試験では2D・3Dの数値積分でkernel normalizationを確認します。
 
 ### 6.3 Pressure force
 
@@ -212,7 +212,7 @@ kernel lengthとsignal speedからglobal dtを選びます。強いshock、液�
 - fixed `h`
 - global adaptive `h`
 
-v1.0.1のadaptive modeは全粒子共通のglobal `h`を平均neighbor数へ合わせます。particle-wise adaptive `h_i`やgrad-h correctionではありません。
+adaptive modeは全粒子共通のglobal `h`を平均neighbor数へ合わせます。particle-wise adaptive `h_i`やgrad-h correctionではありません。
 
 ### 6.9 Self-gravity
 

@@ -1,17 +1,45 @@
-# Cosmic Web Simulator v1.0.1 — シナリオ解説
+# シナリオ解説
 
-> アプリ内の「このシミュレーションの基礎」と同じtyped catalogueから自動生成しています。設問集ではなく、各計算を読むための基礎知識・数値手法・観察点・適用限界をまとめた資料です。
+各シミュレーションの物理的背景、使用する数値手法、観察すべき量、結果の読み方、適用限界をまとめています。アプリでシナリオを選ぶと、同じ内容が画面下部に表示されます。
 
 ## 共通の読み方
 
-- 画面の見た目だけでなく、保存量、時間刻み、解像度、境界条件、終了条件を確認してください。
+- 画像だけでなく、保存量、時間刻み、解像度、境界条件、終了条件を確認してください。
 - 比較ではseed、box、表示条件を揃え、変更する変数を一つに絞ってください。
-- 教育用modelの結果を実天体へ直接外挿せず、各項目の「適用限界」を確認してください。
+- 教育用モデルの結果を実天体へ直接外挿せず、各項目の「適用限界」を確認してください。
+
+## 収録シナリオ
+
+| # | シナリオ | 分野 |
+|---:|---|---|
+| 1 | 二体Kepler軌道 | 重力多体系計算 |
+| 2 | 重力スイングバイ | 重力多体系計算 |
+| 3 | 三体8の字軌道 | 重力多体系計算 |
+| 4 | Cold collapse | 重力多体系計算 |
+| 5 | Plummer星団 | 重力多体系計算 |
+| 6 | 回転円盤銀河 | 重力多体系計算 |
+| 7 | 銀河衝突 | 重力多体系計算 |
+| 8 | 微惑星リング | 重力多体系計算 |
+| 9 | 宇宙論的重力多体系計算 | 宇宙論 |
+| 10 | Sod shock tube | SPH |
+| 11 | Kelvin–Helmholtz不安定性 | SPH |
+| 12 | Rayleigh–Taylor不安定性 | SPH |
+| 13 | Sedov型blast wave | SPH |
+| 14 | Cloud crushing | SPH |
+| 15 | 圧力支持ガス雲 | SPH |
+| 16 | Jeans不安定ガス雲 | SPH |
+| 17 | 回転分子雲コア | SPH |
+| 18 | Keplerianガス円盤 | SPH |
+| 19 | 自己重力ガス円盤 | SPH |
+| 20 | 超新星残骸 | SPH |
+| 21 | ダム崩壊（液体SPH） | SPH |
+| 22 | Sod shock tube — fixed / moving mesh | Moving mesh |
+| 23 | 移流する接触不連続 | Moving mesh |
+| 24 | 1D blast wave | Moving mesh |
 
 ## 1. 二体Kepler軌道
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `two-body`
 - **概要:** 二つの質点がNewton重力で相互作用する最小の重力多体系計算です。解析解と比較しやすく、時間積分法の性質を調べる基準問題になります。
 
 ### 基礎知識
@@ -50,7 +78,6 @@
 ## 2. 重力スイングバイ
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `gravity-assist`
 - **概要:** 恒星・惑星・質量の小さい探査機からなる三体系で、移動する惑星の重力を利用した速度ベクトルの変化を観察します。
 
 ### 基礎知識
@@ -89,7 +116,6 @@
 ## 3. 三体8の字軌道
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `figure-eight`
 - **概要:** 等質量三体が同じ8の字型の軌道を位相をずらして進む特殊な周期解です。三体問題の初期値感度を視覚化できます。
 
 ### 基礎知識
@@ -128,7 +154,6 @@
 ## 4. Cold collapse
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `cold-collapse`
 - **概要:** 運動エネルギーの小さい自己重力粒子雲が急速に収縮し、中心通過後にviolent relaxationを経て準平衡へ近づく過程です。
 
 ### 基礎知識
@@ -155,7 +180,7 @@
 
 ### 適用限界
 
-- 暗黒物質や恒星系のcollisionless toy modelで、ガス圧力・衝突・星形成はありません。
+- 暗黒物質や恒星系のcollisionless 簡略モデルで、ガス圧力・衝突・星形成はありません。
 - 有限粒子数の二体緩和は完全には除けません。
 
 ### キーワード
@@ -167,12 +192,11 @@
 ## 5. Plummer星団
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `plummer`
 - **概要:** 中心が有限密度で外側へ滑らかに減少するPlummer型分布を用い、自己重力系のvirial平衡と有限粒子数効果を調べます。
 
 ### 基礎知識
 
-- Plummer modelは球対称星団の代表的な解析modelで、密度とポテンシャルが滑らかです。
+- Plummerモデルは球対称星団の代表的な解析モデルで、密度とポテンシャルが滑らかです。
 - virial平衡に近い系では、全体の大きさは大きく崩壊せず小振幅で振動します。
 - 実際の星団では二体緩和が長時間進化を支配しますが、macro-particle数に依存します。
 
@@ -185,7 +209,7 @@
 
 - virial ratioと半径方向速度が平均として安定しているか。
 - opening angleを小さくしたときの計算時間とエネルギー誤差。
-- 粒子数を変えたときの中心noiseと粒子散逸。
+- 粒子数を変えたときの中心ノイズと粒子散逸。
 
 ### 結果の読み方
 
@@ -199,15 +223,14 @@
 
 ### キーワード
 
-`Plummer model` · `virial平衡` · `二体緩和` · `tree近似` · `収束`
+`Plummerモデル` · `virial平衡` · `二体緩和` · `tree近似` · `収束`
 
 ---
 
 ## 6. 回転円盤銀河
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `disk-galaxy`
-- **概要:** 中心核と回転する円盤粒子からなる簡略銀河modelです。回転支持、差動回転、非軸対称構造を観察します。
+- **概要:** 中心核と回転する円盤粒子からなる簡略銀河モデルです。回転支持、差動回転、非軸対称構造を観察します。
 
 ### 基礎知識
 
@@ -228,24 +251,23 @@
 
 ### 結果の読み方
 
-- 軸対称な点群は回転していても静止して見えるため、速度vectorやtrailを併用します。
-- 模様の出現が物理的不安定性かshot noiseかを、粒子数とseedの比較で判断します。
+- 軸対称な点群は回転していても静止して見えるため、速度ベクトルやtrailを併用します。
+- 模様の出現が物理的不安定性かshot ノイズかを、粒子数とseedの比較で判断します。
 
 ### 適用限界
 
 - live dark-matter halo、bulgeの分布関数、gas、星形成はありません。
-- 実在銀河のrotation curveや安定性を定量再現するmodelではありません。
+- 実在銀河の回転曲線や安定性を定量再現するモデルではありません。
 
 ### キーワード
 
-`回転支持` · `差動回転` · `shot noise` · `bar` · `角運動量`
+`回転支持` · `差動回転` · `shot ノイズ` · `bar` · `角運動量`
 
 ---
 
 ## 7. 銀河衝突
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `galaxy-encounter`
 - **概要:** 二つの回転円盤銀河が近点通過し、潮汐変形と粒子分布の重なりを起こすcollisionless N-bodyシミュレーションです。
 
 ### 基礎知識
@@ -256,7 +278,7 @@
 
 ### 数値計算
 
-- 二つの簡略円盤をBarnes–Hut treeで時間発展し、核粒子の距離をscenario metricとして追跡します。
+- 二つの簡略円盤をBarnes–Hut treeで時間発展し、核粒子の距離をシナリオ固有の診断量として追跡します。
 - 終了条件は指定時刻または最大stepで、最初の近点通過時には自動停止しません。
 
 ### 何を見るか
@@ -273,7 +295,7 @@
 ### 適用限界
 
 - gas shock、cooling、starburst、feedback、realistic halo dynamical frictionは含みません。
-- 最終合体時刻や実在銀河形態を予測するproduction simulationではありません。
+- 最終合体時刻や実在銀河形態を予測する研究用シミュレーションではありません。
 
 ### キーワード
 
@@ -284,8 +306,7 @@
 ## 8. 微惑星リング
 
 - **分野:** 重力多体系計算
-- **engine / scenario:** `nbody` / `planetesimal-ring`
-- **概要:** 中心星を回る微惑星macro-particleが重力散乱し、近接時に完全非弾性合体する惑星形成のtoy modelです。
+- **概要:** 中心星を回る微惑星macro-particleが重力散乱し、近接時に完全非弾性合体する惑星形成の簡略モデルです。
 
 ### 基礎知識
 
@@ -307,7 +328,7 @@
 ### 結果の読み方
 
 - 大きい粒子が現れても、現実の惑星質量・形成時間を表すとは限りません。
-- エネルギー減少はmerge modelで意図した散逸と、積分誤差を分けて考えます。
+- エネルギー減少は合体モデルで意図した散逸と、積分誤差を分けて考えます。
 
 ### 適用限界
 
@@ -323,7 +344,6 @@
 ## 9. 宇宙論的重力多体系計算
 
 - **分野:** 宇宙論
-- **engine / scenario:** `nbody` / `cosmology`
 - **概要:** Gaussian random fieldから1LPT初期条件を作り、膨張宇宙の周期boxでcollisionless matterの構造形成を追跡します。
 
 ### 基礎知識
@@ -350,7 +370,7 @@
 
 - rho/rhobar=1は宇宙平均密度、1より大は過密、1より小は低密度です。phase-space densityではありません。
 - 見える小構造の上限は粒子Nyquist、PM mesh、CIC smoothing、時間刻みのすべてに制限されます。
-- 同じ位相の比較を用いないと、cosmic varianceと物理model差を区別しにくくなります。
+- 同じ位相の比較を用いないと、cosmic varianceと物理モデル差を区別しにくくなります。
 
 ### 適用限界
 
@@ -367,7 +387,6 @@
 ## 10. Sod shock tube
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `sod-shock`
 - **概要:** 左右で密度と圧力が異なる流体を接触させ、shock、contact discontinuity、rarefaction waveが分かれるRiemann問題です。
 
 ### 基礎知識
@@ -406,7 +425,6 @@
 ## 11. Kelvin–Helmholtz不安定性
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `kelvin-helmholtz`
 - **概要:** 異なる速度で流れる二層の界面に摂動を与え、shearが渦へ成長する流体不安定性です。
 
 ### 基礎知識
@@ -429,12 +447,12 @@
 ### 結果の読み方
 
 - 渦が見えないことが物理的安定を意味せず、SPH formulationや解像度の影響かもしれません。
-- 見た目の細かいnoiseではなく、大域的なmodeの成長を比較します。
+- 見た目の細かいノイズではなく、大域的なmodeの成長を比較します。
 
 ### 適用限界
 
-- physical viscosity、thermal conductivity、surface tensionは明示的にmodel化しません。
-- 定量成長率を測るproduction KH benchmarkではありません。
+- physical viscosity、thermal conductivity、surface tensionは明示的にモデル化しません。
+- 定量成長率を測る研究用KH benchmarkではありません。
 
 ### キーワード
 
@@ -445,7 +463,6 @@
 ## 12. Rayleigh–Taylor不安定性
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `rayleigh-taylor`
 - **概要:** 外部重力下で重い流体を軽い流体の上に置き、密度逆転がfingerとbubbleへ成長する不安定性です。
 
 ### 基礎知識
@@ -462,7 +479,7 @@
 ### 何を見るか
 
 - component labelで重い層と軽い層の侵入を追う。
-- radialではなくvertical velocity vectorとdensityを併用する。
+- 半径方向速度ではなく鉛直速度ベクトルと密度を併用する。
 - 上下を入れ替えた安定配置との差。
 
 ### 結果の読み方
@@ -484,7 +501,6 @@
 ## 13. Sedov型blast wave
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `blast-wave`
 - **概要:** 小領域へ熱エネルギーを注入し、強いshockが周囲へほぼ球対称に膨張する爆発問題です。
 
 ### 基礎知識
@@ -523,7 +539,6 @@
 ## 14. Cloud crushing
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `cloud-crushing`
 - **概要:** 高速の低密度流が高密度gas cloudへ衝突し、圧縮、加速、剥離、混合を起こす天体流体問題です。
 
 ### 基礎知識
@@ -540,13 +555,13 @@
 ### 何を見るか
 
 - cloudの圧縮、重心移動、尾、粒子ラベルの広がり。
-- densityだけでなくMach、divergence、velocity vectorを見る。
+- 密度だけでなくMach数、速度発散、速度ベクトルを見る。
 - 人工粘性・解像度でcloud survivalがどう変わるか。
 
 ### 結果の読み方
 
 - cloudが長く残る結果は、物理的安定ではなく数値的混合不足の可能性があります。
-- 同一初期条件を異なる離散化で比較するとsolver依存性が分かります。
+- 同一初期条件を異なる離散化で比較するとソルバー依存性が分かります。
 
 ### 適用限界
 
@@ -555,14 +570,13 @@
 
 ### キーワード
 
-`ram pressure` · `cloud-crushing time` · `stripping` · `混合` · `solver依存性`
+`ram pressure` · `cloud-crushing time` · `stripping` · `混合` · `ソルバー依存性`
 
 ---
 
 ## 15. 圧力支持ガス雲
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `stable-cloud`
 - **概要:** 自己重力に対して熱圧力が十分に大きく、全体崩壊を避けて振動するgas cloudです。
 
 ### 基礎知識
@@ -574,7 +588,7 @@
 ### 数値計算
 
 - 3D SPH、自己重力Barnes–Hut、ideal gas、global adaptive smoothingを用います。
-- 半質量半径、最大密度、内向き粒子割合をscenario metricとして表示します。
+- 半質量半径、最大密度、内向き粒子割合をシナリオ固有の診断量として表示します。
 
 ### 何を見るか
 
@@ -585,7 +599,7 @@
 ### 結果の読み方
 
 - 点群の見た目だけでなく、R50とt/tffを用いて大域運動を判断します。
-- 中心の少数粒子noiseと雲全体のcollapseを区別します。
+- 中心の少数粒子ノイズと雲全体のcollapseを区別します。
 
 ### 適用限界
 
@@ -601,8 +615,7 @@
 ## 16. Jeans不安定ガス雲
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `jeans-collapse`
-- **概要:** 熱圧力が弱い自己重力gas cloudが自由落下時間程度で中心へ収縮する、星形成の入口を表すtoy modelです。
+- **概要:** 熱圧力が弱い自己重力gas cloudが自由落下時間程度で中心へ収縮する、星形成の入口を表す簡略モデルです。
 
 ### 基礎知識
 
@@ -623,7 +636,7 @@
 
 ### 結果の読み方
 
-- 最大密度だけが跳ねてもR50が変わらなければ、局所noiseの可能性があります。
+- 最大密度だけが跳ねてもR50が変わらなければ、局所ノイズの可能性があります。
 - sinkがないため、極端な中心収縮後をprotostar形成として定量解釈しません。
 
 ### 適用限界
@@ -640,7 +653,6 @@
 ## 17. 回転分子雲コア
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `rotating-cloud`
 - **概要:** 自己重力収縮するgas cloudへ初期回転を与え、角運動量支持による扁平化と円盤状構造の形成を観察します。
 
 ### 基礎知識
@@ -668,7 +680,7 @@
 ### 適用限界
 
 - 磁気制動、outflow、radiative heating、protostar feedbackはありません。
-- 高密度円盤の長時間安定性を解くmodelではありません。
+- 高密度円盤の長時間安定性を解くモデルではありません。
 
 ### キーワード
 
@@ -679,7 +691,6 @@
 ## 18. Keplerianガス円盤
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `keplerian-disk`
 - **概要:** 中心点質量の周囲をgas particleが差動回転する円盤です。軌道運動と数値粘性による角運動量輸送を観察します。
 
 ### 基礎知識
@@ -695,7 +706,7 @@
 
 ### 何を見るか
 
-- sector label、velocity vector、trailで差動回転を見る。
+- sector label、速度ベクトル、trailで差動回転を見る。
 - 半質量半径とradial velocityから数値的inflow/outflowを確認する。
 - 人工粘性、dt、smoothingを変えたときの円盤寿命。
 
@@ -718,7 +729,6 @@
 ## 19. 自己重力ガス円盤
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `self-gravitating-disk`
 - **概要:** 中心質量とgas自己重力を含む回転円盤で、Toomre Qの目安、spiral様応答、coolingの影響を観察します。
 
 ### 基礎知識
@@ -740,7 +750,7 @@
 
 ### 結果の読み方
 
-- 一つのclumpを直ちにphysical fragmentationと解釈せず、Jeans分解能と数値noiseを確認します。
+- 一つのclumpを直ちにphysical fragmentationと解釈せず、Jeans分解能と数値ノイズを確認します。
 - Qは局所量であり、初期の単一設定値だけで円盤全体の安定性は決まりません。
 
 ### 適用限界
@@ -757,7 +767,6 @@
 ## 20. 超新星残骸
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `supernova-remnant`
 - **概要:** 教育用compact-remnant prescriptionで中心天体とejecta質量を決め、爆発後のejectaと星間媒質の膨張をSPHで追跡します。
 
 ### 基礎知識
@@ -785,7 +794,7 @@
 ### 適用限界
 
 - 恒星内部、nuclear burning、neutrino transport、GR、fallback accretionの自己無撞着計算はありません。
-- 放射冷却、非平衡電離、元素合成、磁場を含むSNR production modelではありません。
+- 放射冷却、非平衡電離、元素合成、磁場を含む研究用SNRモデルではありません。
 
 ### キーワード
 
@@ -796,7 +805,6 @@
 ## 21. ダム崩壊（液体SPH）
 
 - **分野:** SPH
-- **engine / scenario:** `sph` / `dam-break`
 - **概要:** 重力下で保持されていた液柱を解放し、自由表面が崩れて壁へ衝突する弱圧縮性液体SPHの定性demoです。
 
 ### 基礎知識
@@ -835,7 +843,6 @@
 ## 22. Sod shock tube — fixed / moving mesh
 
 - **分野:** Moving mesh
-- **engine / scenario:** `mesh` / `sod-shock`
 - **概要:** 同じRiemann問題を1D finite-volume法で解き、固定cell faceと流体に追随するALE faceの違いを比較します。
 
 ### 基礎知識
@@ -846,7 +853,7 @@
 
 ### 数値計算
 
-- piecewise-constant reconstruction、HLLC Riemann solver、一次精度時間発展を用います。
+- piecewise-constant reconstruction、HLLC Riemann ソルバー、一次精度時間発展を用います。
 - moving modeではfaceが局所流速へ追随し、regularizationで過度なcell歪みを抑えます。
 
 ### 何を見るか
@@ -867,14 +874,13 @@
 
 ### キーワード
 
-`finite volume` · `Riemann solver` · `HLLC` · `ALE flux` · `cell face`
+`finite volume` · `Riemann ソルバー` · `HLLC` · `ALE flux` · `cell face`
 
 ---
 
 ## 23. 移流する接触不連続
 
 - **分野:** Moving mesh
-- **engine / scenario:** `mesh` / `advected-contact`
 - **概要:** 密度だけが不連続で圧力と速度が等しい接触面を一様bulk flowで運び、固定meshとmoving meshの移流誤差を比較します。
 
 ### 基礎知識
@@ -902,7 +908,7 @@
 ### 適用限界
 
 - 1D contact advectionに特化した教材で、流体混合や多次元mesh topology changeはありません。
-- 接触面の物理拡散はmodel化していません。
+- 接触面の物理拡散はモデル化していません。
 
 ### キーワード
 
@@ -913,7 +919,6 @@
 ## 24. 1D blast wave
 
 - **分野:** Moving mesh
-- **engine / scenario:** `mesh` / `blast-wave`
 - **概要:** 高圧領域から左右へshockが伝播する強い圧縮性流体問題を、保存則に基づく1D ALE finite-volume法で解きます。
 
 ### 基礎知識
@@ -924,7 +929,7 @@
 
 ### 数値計算
 
-- HLLC Riemann solverとALE fluxでcell保存量を更新します。
+- HLLC Riemann ソルバーとALE fluxでcell保存量を更新します。
 - face motion、CFL、regularizationがcell幅とshock解像度に影響します。
 
 ### 何を見るか

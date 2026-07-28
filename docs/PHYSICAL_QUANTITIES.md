@@ -1,6 +1,6 @@
 # 物理量・色・診断量・終了条件の読み方
 
-この文書は、Cosmic Web Simulator v1.0.1の画面に現れる点、cell、色、カラーバー、diagnostics、進行状況、終了条件を説明します。
+この文書では、画面に現れる粒子、cell、色、カラーバー、診断量、進行状況、終了条件の意味を説明します。
 
 ## 1. 画面上の要素
 
@@ -16,7 +16,7 @@
 
 ### moving meshのcell
 
-1本の色付き矩形は1個の有限体積cellです。cell内の平均密度、速度、圧力などを保持し、cell faceを通るfluxでmass、momentum、energyを更新します。v1.0.1では1次元問題を横長のstripとして表示します。
+1本の色付き矩形は1個の有限体積cellです。cell内の平均密度、速度、圧力などを保持し、cell faceを通るfluxでmass、momentum、energyを更新します。本アプリでは1次元問題を横長のstripとして表示します。
 
 ### projected density
 
@@ -59,7 +59,7 @@
 
 ### speed `|v|`
 
-各要素の速度ベクトルの大きさです。方向は分かりません。回転、収縮、膨張を区別するにはvelocity vectorまたはradial velocityを併用します。
+各要素の速度ベクトルの大きさです。方向は分かりません。回転、収縮、膨張を区別するには速度ベクトルまたは半径方向速度を併用します。
 
 ### radial velocity `v_r`
 
@@ -87,9 +87,9 @@ v_r = v · r_hat
 
 SPHではkernel近傍から推定するため、noiseと分解能に依存します。
 
-### velocity vectors
+### 速度ベクトル
 
-間引いた粒子／cellに矢印を重ねます。矢印長は`vector scale`で変更できます。定量値はカラーバーやtooltipで確認し、矢印長だけで比較しないでください。
+間引いた粒子／cellに矢印を重ねます。矢印長は`vector scale`（矢印倍率）で変更できます。定量値はカラーバーやtooltipで確認し、矢印長だけで比較しないでください。
 
 ## 4. 質量・密度・圧力・温度
 
@@ -138,7 +138,7 @@ Tait liquidではtensile instabilityを避けるため、負圧を0へclipしま
 
 ### temperature
 
-内部エネルギーからの教育用換算またはcode-unit temperature proxyです。化学組成、電離、放射輸送を含む精密温度ではありません。scenarioの説明に表示される単位とmodel scopeを確認してください。
+内部エネルギーからの教育用換算またはcode unitでの温度指標です。化学組成、電離、放射輸送を含む精密温度ではありません。シナリオの説明に表示される単位とモデルの適用範囲を確認してください。
 
 ### Mach number
 
@@ -198,15 +198,13 @@ L = sum_i r_i × m_i v_i
 
 ### particle grid `n³`
 
-宇宙論では1軸あたりの整数 `n` を `8 <= n <= 2048` で入力し、総粒子数を `N=n³` と表示します。入力上限は実行保証ではありません。Resource preflightがRAM、runtime、JavaScript heap、単一TypedArrayの要素数を検査し、表現不能な条件を解除不能なBLOCKEDにします。
-
-1軸あたりの粒子数を整数 `n` で指定し、総数は
+宇宙論では1軸あたりの整数 `n` を指定し、総粒子数を
 
 ```text
 Nparticle = n³
 ```
 
-です。v1.0.1では `8 <= n <= 2048` を入力できますが、実行可否はresource preflightが判定します。
+として表示します。入力範囲は `8 <= n <= 2048` ですが、入力上限は実行保証ではありません。開始前確認ではRAM、推定実行時間、JavaScript heap、単一TypedArrayの要素数を検査し、表現できない条件を解除不能な`BLOCKED`にします。
 
 ### PM mesh policy
 
@@ -236,7 +234,7 @@ a = 1 / (1 + z)
 
 ### peculiar velocity
 
-一様Hubble flowを除いたcomoving peculiar motionです。表示単位はscenario内の換算に従います。
+一様Hubble flowを除いたcomoving peculiar motionです。表示単位はシナリオ内の換算に従います。
 
 ### density contrast
 
@@ -271,7 +269,7 @@ kernel support内の平均粒子数です。
 
 ### smoothing length `h`
 
-kernelの空間scaleです。v1.0.1のadaptive optionはglobalな目標近傍数へ調整する教育用実装で、完全なparticle-wise adaptive SPHではありません。
+kernelの空間scaleです。adaptive optionはglobalな目標近傍数へ調整する教育用実装で、完全なparticle-wise adaptive SPHではありません。
 
 ### half-mass radius `R50`
 
@@ -328,7 +326,7 @@ moving meshでもcellを越えるfluxは一般に0ではありません。
 
 finite-volume法はcell face fluxを隣接cell間で等符号反対向きに加えるため、boundary条件と数値丸めの範囲でmass、momentum、energyを保存します。reflecting boundaryでは外部壁からのmomentum impulseに注意します。
 
-## 9. scenario固有の終了条件
+## 9. シナリオ固有の終了条件
 
 ### 二体・三体・星団・cold collapse
 
@@ -372,7 +370,7 @@ t >= t_end
 または maxSteps
 ```
 
-shockが特定位置へ達した瞬間、雲がsinkを作った瞬間、液体frontが壁へ達した瞬間の自動event stopではありません。scenario metricsを見て必要な時刻を記録します。
+shockが特定位置へ達した瞬間、雲がsinkを作った瞬間、液体frontが壁へ達した瞬間の自動event stopではありません。シナリオ固有の診断量を見て必要な時刻を記録します。
 
 ### moving mesh
 
@@ -381,16 +379,16 @@ t >= t_end
 または maxSteps
 ```
 
-contactが1周したか、shockがどこまで進んだかはscenario statusに表示します。
+contactが1周したか、shockがどこまで進んだかは進行状況に表示します。
 
 ## 10. resource diagnostics
 
 ### estimated peak memory
 
-以下を合計したallocation modelです。
+次の領域を合計したメモリ見積りです。
 
 - authoritative state
-- solver workspace
+- ソルバーの作業領域
 - Worker copy／partial result
 - FFT or tree data
 - render frame
@@ -405,7 +403,7 @@ browserが公開するlogical processorsとrequested compute Workersの比です
 
 ### estimated ms/step／total runtime
 
-solver complexityと端末情報からの事前推定です。実行後のmeasured batchを優先してください。tab background化、thermal throttling、他アプリで変動します。
+ソルバーの計算量と端末情報からの事前推定です。実行後の実測batch時間を優先してください。tab background化、thermal throttling、他アプリで変動します。
 
 ### risk levels
 
@@ -413,12 +411,12 @@ Memory、CPU、Runtimeを別々に判定し、その最大をOverallにします
 
 ## 11. レポート図で必ず示すもの
 
-- scenarioとsolver
+- シナリオとソルバー
 - particle／cell count
 - time、redshift、orbit countのいずれか
 - color channel、color barまたはlegend
 - projection direction
 - seed
-- comparison時は変更したparameter
+- 比較で変更したパラメータ
 - relevant diagnosticと単位
 - scientific limitationを少なくとも1点

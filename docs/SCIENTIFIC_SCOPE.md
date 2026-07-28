@@ -1,6 +1,6 @@
 # 科学的適用範囲と解釈上の注意
 
-Cosmic Web Simulator v1.0.1は、大学の計算科学・数値天文学教育で、**数値モデル、離散化、計算資源、診断量、可視化を関連付けて学ぶ**ためのブラウザ教材です。研究用production code、観測予測コード、恒星進化コードではありません。
+Cosmic Web Simulatorは、大学の計算科学・数値天文学教育で、**数値モデル、離散化、計算資源、診断量、可視化を関連付けて学ぶ**ためのブラウザ教材です。研究用の高精度計算コード、観測予測コード、恒星進化コードではありません。
 
 この文書では、各機能について「教育上妥当に観察できること」と「このアプリだけから結論してはいけないこと」を区別します。
 
@@ -8,7 +8,7 @@ Cosmic Web Simulator v1.0.1は、大学の計算科学・数値天文学教育�
 
 ### 観察できること
 
-- 初期条件、境界条件、時間刻み、分解能、solverの違いが数値解へ与える影響
+- 初期条件、境界条件、時間刻み、分解能、ソルバーの違いが数値解へ与える影響
 - 質量・運動量・エネルギーなどの保存量、または保存しない理由
 - 粒子法、mesh法、Lagrange法、Euler法、ALE法の表現上の違い
 - 計算量、メモリ、Worker数、実行時間のtrade-off
@@ -20,7 +20,7 @@ Cosmic Web Simulator v1.0.1は、大学の計算科学・数値天文学教育�
 - 単一解像度の動画だけを根拠にした定量的な天文学予測
 - 未実装の物理過程を暗黙に含む解釈
 - 見た目が滑らかであることを根拠にした「正しさ」の判断
-- 異なるseed、分解能、box、solverを同時に変えた結果からの単一原因の特定
+- 異なるseed、分解能、box、ソルバーを同時に変えた結果からの単一原因の特定
 - 2次元計算を3次元現象の定量的代用とすること
 
 ## 2. 重力多体系計算
@@ -159,7 +159,7 @@ Cosmic Web Simulator v1.0.1は、大学の計算科学・数値天文学教育�
 
 ### 自己重力ガス雲
 
-v1.0.1には次の三種類があります。
+本アプリには次の三種類があります。
 
 - **stable cloud**：virial supportが比較的強い
 - **Jeans collapse**：支持が弱く中心集中が進む
@@ -182,7 +182,7 @@ v1.0.1には次の三種類があります。
 
 ### ガス円盤
 
-v1.0.1には次の二種類があります。
+本アプリには次の二種類があります。
 
 - **Keplerian disk**：中心点質量周りの回転
 - **self-gravitating disk**：自己重力、簡略cooling、目標Toomre-Qを含む
@@ -198,7 +198,7 @@ v1.0.1には次の二種類があります。
 **制約**
 
 - central object accretion、MHD、MRI、radiative transferを含まない
-- coolingは簡略relaxation model
+- coolingは簡略的な緩和モデル
 - clump形成を現実のplanet／star formationと直接同一視しない
 - 数値粘性が角運動量輸送へ寄与する
 
@@ -225,10 +225,10 @@ SPHが計算するのは、**爆発後のejectaと周囲媒質の流体力学的
 
 中心に残るneutron star／black holeは、SPHが自己無撞着に形成したものではありません。入力したprogenitor massと選択した**教育用remnant prescription**から与えます。
 
-- `illustrative islands`：初期質量に対して非単調な爆発可能性を示す離散的toy model
+- `illustrative islands`：初期質量に対して非単調な爆発可能性を示す離散的な簡略モデル
 - `rapid fallback toy`：fallbackがremnant massを増やす簡略処方
 
-この機能の目的は、「初期質量だけで単純な一本の境界を引けない」「model dependenceがある」ことを教えることです。個別恒星の最終運命予測には使いません。
+この機能の目的は、「初期質量だけで単純な一本の境界を引けない」「モデル依存性がある」ことを教えることです。個別恒星の最終運命予測には使いません。
 
 ## 5. SPH液体：dam break
 
@@ -244,13 +244,13 @@ SPHが計算するのは、**爆発後のejectaと周囲媒質の流体力学的
 
 - incompressible pressure projectionを行う厳密なISPHではない
 - wall boundaryは教育用の反射／境界処理で、産業用CFDの精密境界モデルではない
-- surface tension、air phase、wetting、turbulence modelを含まない
+- surface tension、air phase、wetting、乱流モデルを含まない
 - pressureはtensile instability回避のため負値を0へclipする
 - 現実の水槽実験との定量一致ではなく、自由表面流の概念理解に使う
 
 ## 6. 1次元ALE moving mesh
 
-v1.0.1のmoving-mesh engineは、**1次元cell-based ALE finite-volume laboratory**です。2次元／3次元Voronoi moving meshやAREPO互換実装ではありません。
+本アプリのmoving-mesh engineは、**1次元cell-based ALE finite-volume laboratory**です。2次元／3次元Voronoi moving meshやAREPO互換実装ではありません。
 
 ### 実装範囲
 
@@ -279,15 +279,15 @@ v1.0.1のmoving-mesh engineは、**1次元cell-based ALE finite-volume laborator
 - multidimensional Voronoi tessellationを含まない
 - slope limiter、MUSCL-Hancock、高次time integratorを含まない
 - moving mesh regularizationは簡略版
-- 1Dで差が見える基準問題を扱う教材であり、天体流体の3D production solverではない
+- 1Dで差が見える基準問題を扱う教材であり、天体流体の3次元の研究用ソルバーではない
 
-## 7. resource preflight
+## 7. 計算資源の事前確認
 
 ### 表示するもの
 
 - estimated peak memory
 - system RAM比とJS heap比
-- state／solver workspace／Worker copy／render／history／marginの内訳
+- 状態配列／ソルバー作業領域／Worker複製／描画／履歴／安全marginの内訳
 - logical processorsとrequested Worker数
 - estimated milliseconds per step
 - estimated total runtime
@@ -308,8 +308,8 @@ v1.0.1のmoving-mesh engineは、**1次元cell-based ALE finite-volume laborator
 
 1. seedと設定JSONを保存する
 2. 初期・中間・最終状態を区別する
-3. 保存量またはscenario固有診断を1つ以上記録する
-4. parameterを一度に1つだけ変更する
+3. 保存量またはシナリオ固有の診断量を1つ以上記録する
+4. パラメータを一度に1つだけ変更する
 5. time stepまたはresolutionを変えた収束確認を行う
 6. color bar、legend、単位を図へ含める
 7. アプリの未実装物理を考察に明記する

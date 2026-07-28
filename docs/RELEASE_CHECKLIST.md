@@ -1,6 +1,6 @@
-# v1.0.1 public-release checklist
+# 公開前チェックリスト
 
-This checklist records the v1.0.1 release candidate and can be adapted for later versions.
+Cosmic Web Simulator 1.0.1の公開用buildに対して確認した項目です。
 
 ## 1. Scientific scope
 
@@ -31,9 +31,8 @@ This checklist records the v1.0.1 release candidate and can be adapted for later
 
 - [x] Three enabled engine tabs are present.
 - [x] Version shown in UI, package metadata, package lock, and citation is `1.0.1`.
-- [x] Public Japanese terminology uses 「重力多体系計算」 or 「N-bodyシミュレーション」 according to context.
+- [x] Public Japanese terminology is consistent and technically unambiguous.
 - [x] The cosmology scenario is titled 「宇宙論的重力多体系計算」.
-- [x] Obsolete Guided Lab controls, question bank, hints, and answer key are absent.
 - [x] A scenario guide is automatically shown for all 24 public simulations.
 - [x] Scientific warning is visible in the public page.
 - [x] All DOM IDs referenced by `main.ts` exist exactly once.
@@ -63,7 +62,7 @@ This checklist records the v1.0.1 release candidate and can be adapted for later
 - [x] Scientific-scope guide.
 - [x] Architecture and validation guides.
 - [x] References and lecture-design examples.
-- [x] No stale links to removed worksheets or answer keys.
+- [x] Public documentation contains no broken or stale links.
 
 ## 6. Packaging
 
@@ -83,7 +82,6 @@ This checklist records the v1.0.1 release candidate and can be adapted for later
 - deterministic tests: 38 / 38 PASS
 - clean production build and 24-scenario guide generation: PASS
 - static DOM/link/ESM/version/scenario-guide contract: PASS
-- obsolete Guided Lab UI absence: PASS
 - source/static/educator ZIP integrity: PASS
 - complete Git bundle verification: PASS
 - extracted static-site HTTP smoke: PASS
